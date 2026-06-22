@@ -1,0 +1,19 @@
+{
+  "encrypted": false,
+  "items": [
+    {
+      "type": 1,
+      "name": "GitHub",
+      "login": {
+        "totp": "otpauth://totp/GitHub:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&algorithm=SHA1&digits=6&period=30"
+      }
+    },
+    {
+      "type": 1,
+      "name": "No OTP",
+      "login": {
+        "username": "test@example.com"
+      }
+    }
+  ]
+}

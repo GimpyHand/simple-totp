@@ -1,0 +1,31 @@
+[package]
+name = "otp"
+version = "0.1.0"
+edition = "2021"
+description = "Portable USB TOTP authenticator"
+
+[dependencies]
+argon2 = "0.5"
+arboard = "3.4"
+base64 = "0.22"
+chacha20poly1305 = "0.10"
+clap = { version = "4.5", features = ["derive"] }
+eframe = { version = "0.29", default-features = true, features = ["default_fonts", "glow"] }
+egui = "0.29"
+getrandom = "0.2"
+pbkdf2 = "0.12"
+rand = "0.8"
+sha2 = "0.10"
+rpassword = "7.3"
+rfd = "0.15"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+totp-rs = { version = "5.6", features = ["otpauth", "gen_secret"] }
+uuid = { version = "1.11", features = ["v4", "serde"] }
+zeroize = { version = "1.8", features = ["derive"] }
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
