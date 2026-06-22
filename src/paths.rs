@@ -2,10 +2,10 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, AppResult};
 
-/// Resolve portable paths relative to the executable location.
-/// Layout: `{app_root}/bin/otp-{platform}` with vault at `{app_root}/vault/vault.enc`
+/// Portable paths relative to the executable.
+/// Layout: `{package_root}/usb-otp` with vault at `{package_root}/vault/vault.enc`.
+/// The binary may live at package root (`usb-otp`) or in `bin/`.
 pub struct AppPaths {
-    pub app_root: PathBuf,
     pub vault_path: PathBuf,
 }
 
@@ -14,21 +14,16 @@ impl AppPaths {
         let exe = std::env::current_exe()?;
         let exe_dir = exe
             .parent()
-            .ok_or_else(|| AppError::Crypto("cannot resolve executable directory".into()))?;
+            .ok_or_else(|| AppError::Path("cannot resolve executable directory".into()))?;
 
-        // Binary lives in `bin/`; app root is parent of `bin/`.
-        let app_root = if exe_dir.file_name().and_then(|n| n.to_str()) == Some("bin") {
+        let package_root = if exe_dir.file_name().and_then(|n| n.to_str()) == Some("bin") {
             exe_dir.parent().unwrap_or(exe_dir).to_path_buf()
         } else {
             exe_dir.to_path_buf()
         };
 
-        let vault_dir = app_root.join("vault");
-        let vault_path = vault_dir.join("vault.enc");
-
         Ok(Self {
-            app_root,
-            vault_path,
+            vault_path: package_root.join("vault").join("vault.enc"),
         })
     }
 
@@ -44,7 +39,7 @@ impl AppPaths {
         let vault_dir = self
             .vault_path
             .parent()
-            .ok_or_else(|| AppError::Crypto("invalid vault path".into()))?;
+            .ok_or_else(|| AppError::Path("invalid vault path".into()))?;
 
         if !vault_dir.exists() {
             std::fs::create_dir_all(vault_dir)?;
@@ -71,9 +66,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resolve_paths_from_exe() {
+    fn resolve_vault_path_from_exe() {
         let paths = AppPaths::resolve().expect("paths");
-        assert!(paths.app_root.is_absolute() || !paths.app_root.as_os_str().is_empty());
         assert_eq!(paths.vault_path.file_name().unwrap(), "vault.enc");
+        assert_eq!(
+            paths.vault_path.parent().and_then(|p| p.file_name()),
+            Some(std::ffi::OsStr::new("vault"))
+        );
     }
 }

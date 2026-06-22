@@ -4,10 +4,9 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 use crate::error::{AppError, AppResult};
-use crate::import::bitwarden;
 use crate::paths::AppPaths;
 use crate::totp;
-use crate::vault::{self, Vault};
+use crate::vault::{self, VaultChange};
 
 #[derive(Parser)]
 #[command(name = "otp", about = "Portable USB TOTP authenticator", disable_version_flag = true)]
@@ -82,7 +81,7 @@ pub fn run(args: Vec<String>) -> AppResult<()> {
     let cli = Cli::parse_from(std::iter::once("otp".into()).chain(args));
 
     match cli.command {
-        None => Err(AppError::Crypto("no CLI command specified".into())),
+        None => Err(AppError::Validation("no CLI command specified".into())),
         Some(Commands::Init {
             password,
             confirm_password,
@@ -119,22 +118,14 @@ fn cmd_init(
     let paths = AppPaths::with_vault_override(vault_path)?;
     paths.ensure_vault_dir()?;
 
-    if paths.vault_path.exists() {
-        return Err(AppError::VaultExists(paths.vault_path.display().to_string()));
-    }
-
     let password = read_password("New master password", password)?;
     let confirm = match confirm_password {
         Some(value) => value,
         None if !io::stdin().is_terminal() => password.clone(),
         None => read_password("Confirm master password", None)?,
     };
-    if password != confirm {
-        return Err(AppError::Crypto("passwords do not match".into()));
-    }
 
-    let vault = Vault::new();
-    vault::create_vault_file(&paths.vault_path, &password, &vault)?;
+    vault::init_vault(&paths.vault_path, &password, &confirm)?;
     println!("Vault created at {}", paths.vault_path.display());
     Ok(())
 }
@@ -214,24 +205,20 @@ fn cmd_import_bitwarden(
         export_password
     };
 
-    let import_result = bitwarden::import_from_file(&file, export_pw.as_deref())?;
-
-    if !paths.vault_path.exists() {
-        return Err(AppError::VaultNotFound(
-            "vault not found; run `otp init` first".into(),
-        ));
-    }
-
     let master = read_password("Master password", password)?;
-    let mut vault = vault::load_vault(&paths.vault_path, &master)?;
-    let added = vault.merge_entries(import_result.entries);
-    vault::save_vault(&paths.vault_path, &master, &vault)?;
+    let VaultChange {
+        added,
+        skipped,
+        total,
+        ..
+    } = vault::import_bitwarden(
+        &paths.vault_path,
+        &file,
+        export_pw.as_deref(),
+        &master,
+    )?;
 
-    println!(
-        "Imported {added} entries ({} skipped, {} total).",
-        import_result.skipped,
-        vault.entries.len()
-    );
+    println!("Imported {added} entries ({skipped} skipped, {total} total).");
     Ok(())
 }
 
@@ -254,8 +241,12 @@ fn cmd_change_password(
         None => read_password("Confirm new master password", None)?,
     };
 
-    vault::validate_new_master_password(&new_password, &confirm)?;
-    vault::change_master_password(&paths.vault_path, &current, &new_password)?;
+    vault::change_master_password_confirmed(
+        &paths.vault_path,
+        &current,
+        &new_password,
+        &confirm,
+    )?;
     println!("Master password changed.");
     Ok(())
 }
@@ -267,7 +258,7 @@ fn read_password(prompt: &str, provided: Option<String>) -> AppResult<String> {
 
     if io::stdin().is_terminal() {
         let pw = rpassword::prompt_password(format!("{prompt}: "))
-            .map_err(|e| AppError::Crypto(e.to_string()))?;
+            .map_err(|e| AppError::Validation(e.to_string()))?;
         Ok(pw)
     } else {
         print!("{prompt}: ");
@@ -283,7 +274,7 @@ fn read_optional_password(prompt: &str) -> AppResult<Option<String>> {
         return Ok(None);
     }
     let pw = rpassword::prompt_password(format!("{prompt}: "))
-        .map_err(|e| AppError::Crypto(e.to_string()))?;
+        .map_err(|e| AppError::Validation(e.to_string()))?;
     if pw.is_empty() {
         Ok(None)
     } else {

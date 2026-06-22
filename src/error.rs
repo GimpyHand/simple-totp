@@ -11,9 +11,6 @@ pub enum AppError {
     #[error("invalid master password")]
     InvalidPassword,
 
-    #[error("vault is locked")]
-    VaultLocked,
-
     #[error("entry not found: {0}")]
     EntryNotFound(String),
 
@@ -25,6 +22,15 @@ pub enum AppError {
 
     #[error("clipboard error: {0}")]
     Clipboard(String),
+
+    #[error("{0}")]
+    Validation(String),
+
+    #[error("{0}")]
+    Path(String),
+
+    #[error("{0}")]
+    Gui(String),
 
     #[error("{0}")]
     Io(#[from] std::io::Error),

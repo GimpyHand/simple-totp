@@ -3,12 +3,12 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, FontFamily, FontId, Frame, Margin, ProgressBar, RichText, Rounding};
+use zeroize::Zeroizing;
 
 use crate::error::AppResult;
-use crate::import::bitwarden;
 use crate::paths::AppPaths;
 use crate::totp::{self, TotpCode};
-use crate::vault::{self, Vault, VaultEntry};
+use crate::vault::{self, Vault, VaultChange, VaultEntry};
 
 const CARD_INNER_MARGIN: f32 = 12.0;
 const FORM_MAX_WIDTH: f32 = 380.0;
@@ -18,7 +18,7 @@ pub struct OtpApp {
     screen: Screen,
     password_input: String,
     confirm_password: String,
-    master_password: String,
+    master_password: Zeroizing<String>,
     error: Option<String>,
     status: Option<String>,
     status_clear_at: Option<Instant>,
@@ -51,14 +51,11 @@ enum Screen {
 enum BgResult {
     Unlocked(Vault),
     SetupComplete,
-    ImportComplete {
-        vault: Vault,
-        added: usize,
-        skipped: usize,
-        total: usize,
+    VaultUpdated {
+        change: VaultChange,
     },
     PasswordChanged {
-        new_master: String,
+        new_master: Zeroizing<String>,
     },
     Error(String),
 }
@@ -76,7 +73,7 @@ impl OtpApp {
             },
             password_input: String::new(),
             confirm_password: String::new(),
-            master_password: String::new(),
+            master_password: Zeroizing::default(),
             error: None,
             status: None,
             status_clear_at: None,
@@ -134,7 +131,7 @@ impl OtpApp {
         self.codes.clear();
         self.password_input.clear();
         self.confirm_password.clear();
-        self.master_password.clear();
+        self.master_password = Zeroizing::default();
         self.search.clear();
         self.error = None;
         self.status = None;
@@ -175,20 +172,16 @@ impl OtpApp {
                     self.status = Some("Vault created. Unlock to continue.".into());
                     self.screen = Screen::Unlock;
                 }
-                BgResult::ImportComplete {
-                    vault,
-                    added,
-                    skipped,
-                    total,
-                } => {
+                BgResult::VaultUpdated { change } => {
                     self.show_import_dialog = false;
                     self.import_export_password.clear();
                     self.pending_import_file = None;
-                    self.vault = Some(vault);
+                    self.vault = Some(change.vault);
                     self.screen = Screen::Main;
                     self.refresh_codes();
                     self.set_transient_status(format!(
-                        "Imported {added} entries ({skipped} skipped, {total} total)"
+                        "Imported {} entries ({} skipped, {} total)",
+                        change.added, change.skipped, change.total
                     ));
                 }
                 BgResult::PasswordChanged { new_master } => {
@@ -407,17 +400,9 @@ impl OtpApp {
             let password = self.password_input.clone();
             let confirm = self.confirm_password.clone();
             let vault_path = self.paths.vault_path.clone();
-            self.spawn(move || {
-                if password.len() < 8 {
-                    return BgResult::Error("password must be at least 8 characters".into());
-                }
-                if password != confirm {
-                    return BgResult::Error("passwords do not match".into());
-                }
-                if let Err(e) = create_vault(&vault_path, &password) {
-                    return BgResult::Error(e.to_string());
-                }
-                BgResult::SetupComplete
+            self.spawn(move || match vault::init_vault(&vault_path, &password, &confirm) {
+                Ok(()) => BgResult::SetupComplete,
+                Err(e) => BgResult::Error(e.to_string()),
             });
         }
     }
@@ -437,7 +422,7 @@ impl OtpApp {
 
         if unlock {
             let password = self.password_input.clone();
-            self.master_password = password.clone();
+            self.master_password = Zeroizing::new(password.clone());
             let vault_path = self.paths.vault_path.clone();
             self.spawn(move || match vault::load_vault(&vault_path, &password) {
                 Ok(v) => BgResult::Unlocked(v),
@@ -472,16 +457,13 @@ impl OtpApp {
                                 let master = self.master_password.clone();
                                 let vault_path = self.paths.vault_path.clone();
                                 self.spawn(move || {
-                                    match do_import(&vault_path, &file, export_pw.as_deref(), &master)
-                                    {
-                                        Ok((vault, added, skipped, total)) => {
-                                            BgResult::ImportComplete {
-                                                vault,
-                                                added,
-                                                skipped,
-                                                total,
-                                            }
-                                        }
+                                    match vault::import_bitwarden(
+                                        &vault_path,
+                                        &file,
+                                        export_pw.as_deref(),
+                                        &master,
+                                    ) {
+                                        Ok(change) => BgResult::VaultUpdated { change },
                                         Err(e) => BgResult::Error(e.to_string()),
                                     }
                                 });
@@ -518,20 +500,12 @@ impl OtpApp {
                             let secret = self.add_secret.clone();
                             let master = self.master_password.clone();
                             let vault_path = self.paths.vault_path.clone();
-                            self.spawn(move || match add_entry(
-                                &vault_path,
-                                &master,
-                                &name,
-                                &issuer,
-                                &secret,
-                            ) {
-                                Ok((vault, total)) => BgResult::ImportComplete {
-                                    vault,
-                                    added: 1,
-                                    skipped: 0,
-                                    total,
-                                },
-                                Err(e) => BgResult::Error(e.to_string()),
+                            self.spawn(move || {
+                                match vault::add_entry(&vault_path, &master, &name, &issuer, &secret)
+                                {
+                                    Ok(change) => BgResult::VaultUpdated { change },
+                                    Err(e) => BgResult::Error(e.to_string()),
+                                }
                             });
                             self.show_add_dialog = false;
                         }
@@ -569,18 +543,14 @@ impl OtpApp {
                             let confirm = self.change_password_confirm.clone();
                             let vault_path = self.paths.vault_path.clone();
                             self.spawn(move || {
-                                if let Err(e) =
-                                    vault::validate_new_master_password(&new_password, &confirm)
-                                {
-                                    return BgResult::Error(e.to_string());
-                                }
-                                match vault::change_master_password(
+                                match vault::change_master_password_confirmed(
                                     &vault_path,
                                     &current,
                                     &new_password,
+                                    &confirm,
                                 ) {
                                     Ok(()) => BgResult::PasswordChanged {
-                                        new_master: new_password,
+                                        new_master: Zeroizing::new(new_password),
                                     },
                                     Err(e) => BgResult::Error(e.to_string()),
                                 }
@@ -651,55 +621,6 @@ fn draw_entry_card(
         });
 }
 
-fn create_vault(path: &std::path::Path, password: &str) -> AppResult<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let vault = Vault::new();
-    vault::create_vault_file(path, password, &vault)
-}
-
-fn add_entry(
-    vault_path: &std::path::Path,
-    master_password: &str,
-    name: &str,
-    issuer: &str,
-    secret: &str,
-) -> AppResult<(Vault, usize)> {
-    if name.trim().is_empty() || secret.trim().is_empty() {
-        return Err(crate::error::AppError::Import(
-            "name and secret are required".into(),
-        ));
-    }
-
-    let entry = if secret.trim().to_lowercase().starts_with("otpauth://") {
-        crate::import::bitwarden::parse_totp_for_import(secret.trim(), name)?
-    } else {
-        VaultEntry::new(name.trim(), issuer.trim(), secret.trim())
-    };
-
-    let mut vault = vault::load_vault(vault_path, master_password)?;
-    let added = vault.merge_entries(vec![entry]);
-    let total = vault.entries.len();
-    vault::save_vault(vault_path, master_password, &vault)?;
-    Ok((vault, total.max(added)))
-}
-
-fn do_import(
-    vault_path: &std::path::Path,
-    file: &std::path::Path,
-    export_password: Option<&str>,
-    master_password: &str,
-) -> AppResult<(Vault, usize, usize, usize)> {
-    let import_result = bitwarden::import_from_file(file, export_password)?;
-    let mut vault = vault::load_vault(vault_path, master_password)?;
-    let added = vault.merge_entries(import_result.entries);
-    let total = vault.entries.len();
-    let skipped = import_result.skipped;
-    vault::save_vault(vault_path, master_password, &vault)?;
-    Ok((vault, added, skipped, total))
-}
-
 fn apply_theme(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
     style.spacing.item_spacing = egui::vec2(8.0, 8.0);
@@ -729,7 +650,7 @@ pub fn run(paths: AppPaths) -> AppResult<()> {
             Ok(Box::new(app))
         }),
     )
-    .map_err(|e| crate::error::AppError::Crypto(e.to_string()))?;
+    .map_err(|e| crate::error::AppError::Gui(e.to_string()))?;
 
     Ok(())
 }

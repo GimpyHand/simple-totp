@@ -45,12 +45,12 @@ pub const MIN_MASTER_PASSWORD_LEN: usize = 8;
 
 pub fn validate_new_master_password(password: &str, confirm: &str) -> AppResult<()> {
     if password.len() < MIN_MASTER_PASSWORD_LEN {
-        return Err(AppError::Crypto(format!(
+        return Err(AppError::Validation(format!(
             "password must be at least {MIN_MASTER_PASSWORD_LEN} characters"
         )));
     }
     if password != confirm {
-        return Err(AppError::Crypto("passwords do not match".into()));
+        return Err(AppError::Validation("passwords do not match".into()));
     }
     Ok(())
 }
