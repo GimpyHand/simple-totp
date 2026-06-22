@@ -26,6 +26,9 @@ pub struct OtpApp {
     import_export_password: String,
     show_import_dialog: bool,
     show_add_dialog: bool,
+    show_change_password_dialog: bool,
+    change_password_new: String,
+    change_password_confirm: String,
     add_name: String,
     add_issuer: String,
     add_secret: String,
@@ -49,6 +52,9 @@ enum BgResult {
         added: usize,
         skipped: usize,
         total: usize,
+    },
+    PasswordChanged {
+        new_master: String,
     },
     Error(String),
 }
@@ -77,6 +83,9 @@ impl OtpApp {
             import_export_password: String::new(),
             show_import_dialog: false,
             show_add_dialog: false,
+            show_change_password_dialog: false,
+            change_password_new: String::new(),
+            change_password_confirm: String::new(),
             add_name: String::new(),
             add_issuer: String::new(),
             add_secret: String::new(),
@@ -167,6 +176,14 @@ impl OtpApp {
                     self.status = Some(format!(
                         "Imported {added} entries ({skipped} skipped, {total} total)"
                     ));
+                }
+                BgResult::PasswordChanged { new_master } => {
+                    self.show_change_password_dialog = false;
+                    self.change_password_new.clear();
+                    self.change_password_confirm.clear();
+                    self.master_password = new_master;
+                    self.error = None;
+                    self.status = Some("Master password changed.".into());
                 }
                 BgResult::Error(msg) => {
                     self.error = Some(msg);
@@ -313,6 +330,57 @@ impl eframe::App for OtpApp {
                     });
                 });
         }
+
+        if self.show_change_password_dialog {
+            egui::Window::new("Change Master Password")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label("Enter a new master password (minimum 8 characters).");
+                    ui.label("New password:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.change_password_new)
+                            .password(true)
+                            .desired_width(280.0),
+                    );
+                    ui.label("Confirm new password:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.change_password_confirm)
+                            .password(true)
+                            .desired_width(280.0),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui.button("Change Password").clicked() {
+                            let current = self.master_password.clone();
+                            let new_password = self.change_password_new.clone();
+                            let confirm = self.change_password_confirm.clone();
+                            let vault_path = self.paths.vault_path.clone();
+                            self.spawn(move || {
+                                if let Err(e) =
+                                    vault::validate_new_master_password(&new_password, &confirm)
+                                {
+                                    return BgResult::Error(e.to_string());
+                                }
+                                match vault::change_master_password(
+                                    &vault_path,
+                                    &current,
+                                    &new_password,
+                                ) {
+                                    Ok(()) => BgResult::PasswordChanged {
+                                        new_master: new_password,
+                                    },
+                                    Err(e) => BgResult::Error(e.to_string()),
+                                }
+                            });
+                        }
+                        if ui.button("Cancel").clicked() {
+                            self.show_change_password_dialog = false;
+                            self.change_password_new.clear();
+                            self.change_password_confirm.clear();
+                        }
+                    });
+                });
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -404,6 +472,11 @@ impl OtpApp {
                 self.add_name.clear();
                 self.add_issuer.clear();
                 self.add_secret.clear();
+            }
+            if ui.button("Change Password").clicked() {
+                self.show_change_password_dialog = true;
+                self.change_password_new.clear();
+                self.change_password_confirm.clear();
             }
         });
 

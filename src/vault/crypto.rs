@@ -41,6 +41,30 @@ pub fn save_vault(path: &Path, password: &str, vault: &Vault) -> AppResult<()> {
     Ok(())
 }
 
+pub const MIN_MASTER_PASSWORD_LEN: usize = 8;
+
+pub fn validate_new_master_password(password: &str, confirm: &str) -> AppResult<()> {
+    if password.len() < MIN_MASTER_PASSWORD_LEN {
+        return Err(AppError::Crypto(format!(
+            "password must be at least {MIN_MASTER_PASSWORD_LEN} characters"
+        )));
+    }
+    if password != confirm {
+        return Err(AppError::Crypto("passwords do not match".into()));
+    }
+    Ok(())
+}
+
+pub fn change_master_password(
+    path: &Path,
+    current_password: &str,
+    new_password: &str,
+) -> AppResult<()> {
+    let vault = load_vault(path, current_password)?;
+    save_vault(path, new_password, &vault)?;
+    Ok(())
+}
+
 fn derive_key(password: &str, salt: &[u8]) -> AppResult<Zeroizing<[u8; 32]>> {
     let params = Params::new(19 * 1024, 2, 1, Some(32))
         .map_err(|e| AppError::Crypto(e.to_string()))?;
@@ -100,4 +124,31 @@ fn decrypt_vault(data: &[u8], password: &str) -> AppResult<Vault> {
         .map_err(|_| AppError::InvalidPassword)?;
 
     serde_json::from_slice(&plaintext).map_err(|_| AppError::InvalidPassword)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vault::{Vault, VaultEntry};
+
+    #[test]
+    fn change_master_password_reencrypts_vault() {
+        let path = std::env::temp_dir().join(format!(
+            "otp-change-pw-test-{}.enc",
+            uuid::Uuid::new_v4()
+        ));
+        let entry = VaultEntry::new("test", "issuer", "JBSWY3DPEHPK3PXP");
+        let mut vault = Vault::new();
+        vault.entries.push(entry);
+
+        create_vault_file(&path, "old-password-12", &vault).expect("create");
+        change_master_password(&path, "old-password-12", "new-password-34").expect("change");
+
+        assert!(load_vault(&path, "old-password-12").is_err());
+        let unlocked = load_vault(&path, "new-password-34").expect("unlock");
+        assert_eq!(unlocked.entries.len(), 1);
+        assert_eq!(unlocked.entries[0].name, "test");
+
+        let _ = std::fs::remove_file(path);
+    }
 }

@@ -55,6 +55,15 @@ enum Commands {
         #[command(subcommand)]
         source: ImportCommands,
     },
+    /// Change the vault master password
+    ChangePassword {
+        #[arg(short, long, help = "Current master password")]
+        password: Option<String>,
+        #[arg(long, help = "New master password")]
+        new_password: Option<String>,
+        #[arg(long, help = "Confirm new master password")]
+        confirm_new_password: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -89,6 +98,16 @@ pub fn run(args: Vec<String>) -> AppResult<()> {
                 password,
             } => cmd_import_bitwarden(cli.vault_path, file, export_password, password),
         },
+        Some(Commands::ChangePassword {
+            password,
+            new_password,
+            confirm_new_password,
+        }) => cmd_change_password(
+            cli.vault_path,
+            password,
+            new_password,
+            confirm_new_password,
+        ),
     }
 }
 
@@ -213,6 +232,31 @@ fn cmd_import_bitwarden(
         import_result.skipped,
         vault.entries.len()
     );
+    Ok(())
+}
+
+fn cmd_change_password(
+    vault_path: Option<PathBuf>,
+    password: Option<String>,
+    new_password: Option<String>,
+    confirm_new_password: Option<String>,
+) -> AppResult<()> {
+    let paths = AppPaths::with_vault_override(vault_path)?;
+    if !paths.vault_path.exists() {
+        return Err(AppError::VaultNotFound(paths.vault_path.display().to_string()));
+    }
+
+    let current = read_password("Current master password", password)?;
+    let new_password = read_password("New master password", new_password)?;
+    let confirm = match confirm_new_password {
+        Some(value) => value,
+        None if !io::stdin().is_terminal() => new_password.clone(),
+        None => read_password("Confirm new master password", None)?,
+    };
+
+    vault::validate_new_master_password(&new_password, &confirm)?;
+    vault::change_master_password(&paths.vault_path, &current, &new_password)?;
+    println!("Master password changed.");
     Ok(())
 }
 

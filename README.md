@@ -28,3 +28,9 @@ See [packaging/README.txt](packaging/README.txt) for USB usage and migration fro
 ```bash
 cargo test
 ```
+
+Change master password (CLI):
+
+```bash
+./target/release/otp change-password
+```

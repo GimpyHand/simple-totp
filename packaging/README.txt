@@ -26,6 +26,7 @@ Daily use
 CLI commands
 ------------
 bin/otp-linux init --password <pw> --confirm-password <pw>
+bin/otp-linux change-password --password <current> --new-password <new> --confirm-new-password <new>
 bin/otp-linux list --password <pw>
 bin/otp-linux code <account> --password <pw>
 bin/otp-linux copy <account> --password <pw>
