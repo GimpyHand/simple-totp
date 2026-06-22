@@ -2,13 +2,16 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use eframe::egui;
+use eframe::egui::{self, Color32, FontFamily, FontId, Frame, Margin, ProgressBar, RichText, Rounding};
 
 use crate::error::AppResult;
 use crate::import::bitwarden;
 use crate::paths::AppPaths;
 use crate::totp::{self, TotpCode};
 use crate::vault::{self, Vault, VaultEntry};
+
+const CARD_INNER_MARGIN: f32 = 12.0;
+const FORM_MAX_WIDTH: f32 = 380.0;
 
 pub struct OtpApp {
     paths: AppPaths,
@@ -18,6 +21,7 @@ pub struct OtpApp {
     master_password: String,
     error: Option<String>,
     status: Option<String>,
+    status_clear_at: Option<Instant>,
     search: String,
     vault: Option<Vault>,
     codes: Vec<(VaultEntry, TotpCode)>,
@@ -75,6 +79,7 @@ impl OtpApp {
             master_password: String::new(),
             error: None,
             status: None,
+            status_clear_at: None,
             search: String::new(),
             vault: None,
             codes: Vec::new(),
@@ -118,6 +123,7 @@ impl OtpApp {
                 q.is_empty()
                     || entry.name.to_lowercase().contains(&q)
                     || entry.issuer.to_lowercase().contains(&q)
+                    || entry.primary_label().to_lowercase().contains(&q)
             })
             .cloned()
             .collect()
@@ -132,13 +138,19 @@ impl OtpApp {
         self.search.clear();
         self.error = None;
         self.status = None;
+        self.status_clear_at = None;
         self.screen = Screen::Unlock;
+    }
+
+    fn set_transient_status(&mut self, message: impl Into<String>) {
+        self.status = Some(message.into());
+        self.status_clear_at = Some(Instant::now() + Duration::from_secs(5));
     }
 
     fn copy_code(&mut self, code: &str) {
         if let Ok(mut clipboard) = arboard::Clipboard::new() {
             if clipboard.set_text(code).is_ok() {
-                self.status = Some(format!("Copied {code}"));
+                self.set_transient_status(format!("Copied {code}"));
                 self.clipboard_clear_at = Some(Instant::now() + Duration::from_secs(30));
             }
         }
@@ -151,6 +163,8 @@ impl OtpApp {
                     self.vault = Some(vault);
                     self.password_input.clear();
                     self.error = None;
+                    self.status = None;
+                    self.status_clear_at = None;
                     self.screen = Screen::Main;
                     self.refresh_codes();
                 }
@@ -173,7 +187,7 @@ impl OtpApp {
                     self.vault = Some(vault);
                     self.screen = Screen::Main;
                     self.refresh_codes();
-                    self.status = Some(format!(
+                    self.set_transient_status(format!(
                         "Imported {added} entries ({skipped} skipped, {total} total)"
                     ));
                 }
@@ -183,7 +197,7 @@ impl OtpApp {
                     self.change_password_confirm.clear();
                     self.master_password = new_master;
                     self.error = None;
-                    self.status = Some("Master password changed.".into());
+                    self.set_transient_status("Master password changed.");
                 }
                 BgResult::Error(msg) => {
                     self.error = Some(msg);
@@ -203,6 +217,13 @@ impl OtpApp {
                 self.clipboard_clear_at = None;
             }
         }
+
+        if let Some(clear_at) = self.status_clear_at {
+            if Instant::now() >= clear_at {
+                self.status = None;
+                self.status_clear_at = None;
+            }
+        }
     }
 
     fn spawn<F>(&self, f: F)
@@ -214,6 +235,29 @@ impl OtpApp {
             let _ = tx.send(f());
         });
     }
+
+    fn draw_messages(&self, ui: &mut egui::Ui) {
+        if let Some(err) = &self.error {
+            Frame::none()
+                .fill(Color32::from_rgb(80, 28, 28))
+                .rounding(Rounding::same(6.0))
+                .inner_margin(Margin::symmetric(10.0, 6.0))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(err).color(Color32::from_rgb(255, 180, 180)));
+                });
+            ui.add_space(6.0);
+        }
+        if let Some(status) = &self.status {
+            Frame::none()
+                .fill(Color32::from_rgb(24, 56, 36))
+                .rounding(Rounding::same(6.0))
+                .inner_margin(Margin::symmetric(10.0, 6.0))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(status).color(Color32::from_rgb(160, 230, 180)));
+                });
+            ui.add_space(6.0);
+        }
+    }
 }
 
 impl eframe::App for OtpApp {
@@ -221,35 +265,202 @@ impl eframe::App for OtpApp {
         self.poll_background();
         ctx.request_repaint_after(Duration::from_secs(1));
 
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("USB OTP");
-            ui.add_space(8.0);
+        match self.screen {
+            Screen::Main => {
+                egui::TopBottomPanel::top("toolbar")
+                    .resizable(false)
+                    .show_separator_line(true)
+                    .show(ctx, |ui| {
+                        ui.add_space(4.0);
+                        ui.heading("USB OTP");
+                        self.draw_messages(ui);
+                        self.draw_toolbar(ui);
+                        ui.add_space(4.0);
+                    });
 
-            if let Some(err) = &self.error {
-                ui.colored_label(egui::Color32::LIGHT_RED, err);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    self.draw_entry_list(ui);
+                });
             }
-            if let Some(status) = &self.status {
-                ui.colored_label(egui::Color32::LIGHT_GREEN, status);
+            Screen::Setup | Screen::Unlock => {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(24.0);
+                        ui.set_max_width(FORM_MAX_WIDTH);
+                        ui.heading("USB OTP");
+                        ui.add_space(12.0);
+                        self.draw_messages(ui);
+                        match self.screen {
+                            Screen::Setup => self.draw_setup(ui),
+                            Screen::Unlock => self.draw_unlock(ui),
+                            Screen::Main => {}
+                        }
+                    });
+                });
+            }
+        }
+
+        self.draw_dialogs(ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.lock();
+    }
+}
+
+impl OtpApp {
+    fn draw_toolbar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Search");
+            let search_width = (ui.available_width() - 140.0).max(160.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut self.search)
+                    .hint_text("site or account…")
+                    .desired_width(search_width),
+            );
+
+            if ui.button("Lock").clicked() {
+                self.lock();
             }
 
-            match self.screen {
-                Screen::Setup => self.draw_setup(ui),
-                Screen::Unlock => self.draw_unlock(ui),
-                Screen::Main => self.draw_main(ui),
-            }
+            ui.menu_button("Menu ▾", |ui| {
+                if ui.button("Import Bitwarden…").clicked() {
+                    ui.close_menu();
+                    if let Some(file) = rfd::FileDialog::new()
+                        .add_filter("JSON", &["json"])
+                        .pick_file()
+                    {
+                        self.pending_import_file = Some(file);
+                        self.show_import_dialog = true;
+                        self.import_export_password.clear();
+                    }
+                }
+                if ui.button("Add entry…").clicked() {
+                    ui.close_menu();
+                    self.show_add_dialog = true;
+                    self.add_name.clear();
+                    self.add_issuer.clear();
+                    self.add_secret.clear();
+                }
+                if ui.button("Change password…").clicked() {
+                    ui.close_menu();
+                    self.show_change_password_dialog = true;
+                    self.change_password_new.clear();
+                    self.change_password_confirm.clear();
+                }
+            });
         });
 
+        if let Some(vault) = &self.vault {
+            ui.label(
+                RichText::new(format!("{} accounts", vault.entries.len()))
+                    .weak()
+                    .size(12.0),
+            );
+        }
+    }
+
+    fn draw_entry_list(&mut self, ui: &mut egui::Ui) {
+        let entries = self.filtered_codes();
+        if entries.is_empty() {
+            ui.vertical_centered(|ui| {
+                ui.add_space(32.0);
+                ui.label(RichText::new("No matching entries.").weak());
+            });
+            return;
+        }
+
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_width(ui.max_rect().width());
+                ui.spacing_mut().item_spacing.y = 8.0;
+
+                for (entry, code) in entries {
+                    draw_entry_card(ui, &entry, &code, || self.copy_code(&code.code));
+                }
+            });
+    }
+
+    fn draw_setup(&mut self, ui: &mut egui::Ui) {
+        ui.label("Create a new encrypted vault on this USB drive.");
+        ui.add_space(12.0);
+        ui.label("Master password");
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut self.password_input)
+                .password(true)
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(8.0);
+        ui.label("Confirm password");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.confirm_password)
+                .password(true)
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(12.0);
+
+        let submit = ui.button("Create vault").clicked()
+            || (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+
+        if submit {
+            let password = self.password_input.clone();
+            let confirm = self.confirm_password.clone();
+            let vault_path = self.paths.vault_path.clone();
+            self.spawn(move || {
+                if password.len() < 8 {
+                    return BgResult::Error("password must be at least 8 characters".into());
+                }
+                if password != confirm {
+                    return BgResult::Error("passwords do not match".into());
+                }
+                if let Err(e) = create_vault(&vault_path, &password) {
+                    return BgResult::Error(e.to_string());
+                }
+                BgResult::SetupComplete
+            });
+        }
+    }
+
+    fn draw_unlock(&mut self, ui: &mut egui::Ui) {
+        ui.label("Enter your master password to unlock.");
+        ui.add_space(12.0);
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut self.password_input)
+                .password(true)
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(12.0);
+
+        let unlock = ui.button("Unlock").clicked()
+            || (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+
+        if unlock {
+            let password = self.password_input.clone();
+            self.master_password = password.clone();
+            let vault_path = self.paths.vault_path.clone();
+            self.spawn(move || match vault::load_vault(&vault_path, &password) {
+                Ok(v) => BgResult::Unlocked(v),
+                Err(e) => BgResult::Error(e.to_string()),
+            });
+        }
+    }
+
+    fn draw_dialogs(&mut self, ctx: &egui::Context) {
         if self.show_import_dialog {
-            egui::Window::new("Import Bitwarden Export")
+            egui::Window::new("Import Bitwarden export")
                 .collapsible(false)
                 .resizable(false)
+                .default_width(360.0)
                 .show(ctx, |ui| {
-                    ui.label("If the export is password-protected, enter the export password:");
+                    ui.label("If the export is password-protected, enter the export password.");
+                    ui.add_space(6.0);
                     ui.add(
                         egui::TextEdit::singleline(&mut self.import_export_password)
                             .password(true)
-                            .desired_width(280.0),
+                            .desired_width(f32::INFINITY),
                     );
+                    ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui.button("Import").clicked() {
                             if let Some(file) = self.pending_import_file.clone() {
@@ -285,19 +496,21 @@ impl eframe::App for OtpApp {
         }
 
         if self.show_add_dialog {
-            egui::Window::new("Add OTP Entry")
+            egui::Window::new("Add OTP entry")
                 .collapsible(false)
                 .resizable(false)
+                .default_width(360.0)
                 .show(ctx, |ui| {
-                    ui.label("Name:");
+                    ui.label("Name");
                     ui.text_edit_singleline(&mut self.add_name);
-                    ui.label("Issuer (optional):");
+                    ui.label("Issuer (optional)");
                     ui.text_edit_singleline(&mut self.add_issuer);
-                    ui.label("Secret (base32 or otpauth:// URI):");
+                    ui.label("Secret (base32 or otpauth:// URI)");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.add_secret)
-                            .desired_width(280.0),
+                            .desired_width(f32::INFINITY),
                     );
+                    ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui.button("Save").clicked() {
                             let name = self.add_name.clone();
@@ -312,14 +525,12 @@ impl eframe::App for OtpApp {
                                 &issuer,
                                 &secret,
                             ) {
-                                Ok((vault, total)) => {
-                                    BgResult::ImportComplete {
-                                        vault,
-                                        added: 1,
-                                        skipped: 0,
-                                        total,
-                                    }
-                                }
+                                Ok((vault, total)) => BgResult::ImportComplete {
+                                    vault,
+                                    added: 1,
+                                    skipped: 0,
+                                    total,
+                                },
                                 Err(e) => BgResult::Error(e.to_string()),
                             });
                             self.show_add_dialog = false;
@@ -332,25 +543,27 @@ impl eframe::App for OtpApp {
         }
 
         if self.show_change_password_dialog {
-            egui::Window::new("Change Master Password")
+            egui::Window::new("Change master password")
                 .collapsible(false)
                 .resizable(false)
+                .default_width(360.0)
                 .show(ctx, |ui| {
-                    ui.label("Enter a new master password (minimum 8 characters).");
-                    ui.label("New password:");
+                    ui.label("Minimum 8 characters.");
+                    ui.label("New password");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.change_password_new)
                             .password(true)
-                            .desired_width(280.0),
+                            .desired_width(f32::INFINITY),
                     );
-                    ui.label("Confirm new password:");
+                    ui.label("Confirm new password");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.change_password_confirm)
                             .password(true)
-                            .desired_width(280.0),
+                            .desired_width(f32::INFINITY),
                     );
+                    ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Change Password").clicked() {
+                        if ui.button("Change password").clicked() {
                             let current = self.master_password.clone();
                             let new_password = self.change_password_new.clone();
                             let confirm = self.change_password_confirm.clone();
@@ -382,133 +595,60 @@ impl eframe::App for OtpApp {
                 });
         }
     }
-
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.lock();
-    }
 }
 
-impl OtpApp {
-    fn draw_setup(&mut self, ui: &mut egui::Ui) {
-        ui.label("Create a new encrypted vault on this USB drive.");
-        ui.add_space(8.0);
-        ui.label("Master password:");
-        ui.add(
-            egui::TextEdit::singleline(&mut self.password_input)
-                .password(true)
-                .desired_width(280.0),
-        );
-        ui.label("Confirm password:");
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut self.confirm_password)
-                .password(true)
-                .desired_width(280.0),
-        );
+fn draw_entry_card(
+    ui: &mut egui::Ui,
+    entry: &VaultEntry,
+    code: &TotpCode,
+    mut on_copy: impl FnMut(),
+) {
+    Frame::group(ui.style())
+        .rounding(Rounding::same(8.0))
+        .inner_margin(Margin::same(CARD_INNER_MARGIN))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
 
-        let submit = ui.button("Create Vault").clicked()
-            || (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-
-        if submit {
-            let password = self.password_input.clone();
-            let confirm = self.confirm_password.clone();
-            let vault_path = self.paths.vault_path.clone();
-            self.spawn(move || {
-                if password.len() < 8 {
-                    return BgResult::Error("password must be at least 8 characters".into());
-                }
-                if password != confirm {
-                    return BgResult::Error("passwords do not match".into());
-                }
-                if let Err(e) = create_vault(&vault_path, &password) {
-                    return BgResult::Error(e.to_string());
-                }
-                BgResult::SetupComplete
-            });
-        }
-    }
-
-    fn draw_unlock(&mut self, ui: &mut egui::Ui) {
-        ui.label("Enter master password to unlock.");
-        ui.add_space(8.0);
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut self.password_input)
-                .password(true)
-                .desired_width(280.0),
-        );
-
-        let unlock = ui.button("Unlock").clicked()
-            || (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-
-        if unlock {
-            let password = self.password_input.clone();
-            self.master_password = password.clone();
-            let vault_path = self.paths.vault_path.clone();
-            self.spawn(move || match vault::load_vault(&vault_path, &password) {
-                Ok(v) => BgResult::Unlocked(v),
-                Err(e) => BgResult::Error(e.to_string()),
-            });
-        }
-    }
-
-    fn draw_main(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label("Search:");
-            ui.text_edit_singleline(&mut self.search);
-            if ui.button("Lock").clicked() {
-                self.lock();
-            }
-            if ui.button("Import Bitwarden").clicked() {
-                if let Some(file) = rfd::FileDialog::new()
-                    .add_filter("JSON", &["json"])
-                    .pick_file()
-                {
-                    self.pending_import_file = Some(file);
-                    self.show_import_dialog = true;
-                    self.import_export_password.clear();
-                }
-            }
-            if ui.button("Add Entry").clicked() {
-                self.show_add_dialog = true;
-                self.add_name.clear();
-                self.add_issuer.clear();
-                self.add_secret.clear();
-            }
-            if ui.button("Change Password").clicked() {
-                self.show_change_password_dialog = true;
-                self.change_password_new.clear();
-                self.change_password_confirm.clear();
-            }
-        });
-
-        ui.add_space(8.0);
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            let entries = self.filtered_codes();
-            if entries.is_empty() {
-                ui.label("No matching entries.");
-                return;
-            }
-
-            for (entry, code) in entries {
-                ui.group(|ui| {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.strong(entry.display_name());
-                            ui.label(format!(
-                                "Code: {}   ({}s remaining)",
-                                code.code, code.remaining_seconds
-                            ));
-                            let progress = code.remaining_seconds as f32 / code.period as f32;
-                            ui.add(egui::ProgressBar::new(progress).show_percentage());
-                        });
-                        if ui.button("Copy").clicked() {
-                            self.copy_code(&code.code);
-                        }
-                    });
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_max_width(ui.available_width() * 0.55);
+                    ui.label(
+                        RichText::new(entry.primary_label())
+                            .strong()
+                            .size(16.0),
+                    );
+                    if let Some(account) = entry.secondary_label() {
+                        ui.label(RichText::new(account).weak().size(12.0));
+                    }
                 });
-                ui.add_space(4.0);
-            }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Copy").clicked() {
+                        on_copy();
+                    }
+                    ui.label(
+                        RichText::new(&code.code)
+                            .font(FontId::new(28.0, FontFamily::Monospace))
+                            .strong(),
+                    );
+                });
+            });
+
+            ui.add_space(6.0);
+
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("{}s", code.remaining_seconds))
+                        .weak()
+                        .size(11.0),
+                );
+                let bar_width = ui.available_width();
+                let progress = code.remaining_seconds as f32 / code.period as f32;
+                ui.add(
+                    ProgressBar::new(progress).desired_width(bar_width),
+                );
+            });
         });
-    }
 }
 
 fn create_vault(path: &std::path::Path, password: &str) -> AppResult<()> {
@@ -544,6 +684,7 @@ fn add_entry(
     vault::save_vault(vault_path, master_password, &vault)?;
     Ok((vault, total.max(added)))
 }
+
 fn do_import(
     vault_path: &std::path::Path,
     file: &std::path::Path,
@@ -559,11 +700,23 @@ fn do_import(
     Ok((vault, added, skipped, total))
 }
 
+fn apply_theme(ctx: &egui::Context) {
+    let mut style = (*ctx.style()).clone();
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.button_padding = egui::vec2(12.0, 6.0);
+    style.spacing.window_margin = Margin::same(12.0);
+    style.visuals.window_rounding = Rounding::same(8.0);
+    style.visuals.widgets.inactive.rounding = Rounding::same(6.0);
+    style.visuals.widgets.active.rounding = Rounding::same(6.0);
+    style.visuals.widgets.hovered.rounding = Rounding::same(6.0);
+    ctx.set_style(style);
+}
+
 pub fn run(paths: AppPaths) -> AppResult<()> {
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([720.0, 520.0])
-            .with_min_inner_size([480.0, 360.0]),
+            .with_inner_size([420.0, 640.0])
+            .with_min_inner_size([360.0, 400.0]),
         ..Default::default()
     };
 
@@ -571,7 +724,10 @@ pub fn run(paths: AppPaths) -> AppResult<()> {
     eframe::run_native(
         "USB OTP",
         native_options,
-        Box::new(|_cc| Ok(Box::new(app))),
+        Box::new(|cc| {
+            apply_theme(&cc.egui_ctx);
+            Ok(Box::new(app))
+        }),
     )
     .map_err(|e| crate::error::AppError::Crypto(e.to_string()))?;
 

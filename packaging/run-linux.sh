@@ -1,3 +1,3 @@
 #!/bin/sh
-cd "$(dirname "$0")"
-exec ./bin/otp-linux "$@"
+APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+exec "$APP_DIR/usb-otp" "$@"

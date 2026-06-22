@@ -3,34 +3,43 @@ USB OTP - Portable TOTP Authenticator
 
 Quick start
 -----------
-Linux:   ./run-linux.sh
+Linux:   In your file manager, open this folder and double-click "usb-otp"
+         (first time: right-click → Properties → Permissions → Allow executing,
+          or click "Run" when prompted)
 Windows: double-click run-windows.bat
+
+No installation required. Everything stays on this USB folder.
 
 First-time setup
 ----------------
 1. Launch the app (GUI opens when run without arguments).
 2. Create a master password when prompted.
 3. Import your Bitwarden export:
-   - CLI: bin/otp-linux import bitwarden /path/to/export.json
-   - GUI: click "Import Bitwarden" after unlocking
+   - CLI: ./usb-otp import bitwarden /path/to/export.json --password '...'
+   - GUI: Menu ▾ → Import Bitwarden… (after unlocking)
 4. Verify a few codes match Bitwarden mobile before relying on this app.
 
 Daily use
 ---------
 1. Plug in USB drive.
-2. Run the launcher for your OS.
+2. Double-click "usb-otp" (Linux) or run-windows.bat (Windows).
 3. Enter master password.
 4. Search for the account and click Copy.
 5. Click Lock (or close the window) and unplug the drive.
 
 CLI commands
 ------------
-bin/otp-linux init --password <pw> --confirm-password <pw>
-bin/otp-linux change-password --password <current> --new-password <new> --confirm-new-password <new>
-bin/otp-linux list --password <pw>
-bin/otp-linux code <account> --password <pw>
-bin/otp-linux copy <account> --password <pw>
-bin/otp-linux import bitwarden <export.json> --password <pw>
+./usb-otp init --password <pw> --confirm-password <pw>
+./usb-otp change-password --password <current> --new-password <new> --confirm-new-password <new>
+./usb-otp list --password <pw>
+./usb-otp code <account> --password <pw>
+./usb-otp copy <account> --password <pw>
+./usb-otp import bitwarden <export.json> --password <pw>
+
+Linux note
+----------
+Do not use .desktop launcher files on exFAT USB drives — GNOME/Ubuntu cannot
+run them reliably. Double-click the "usb-otp" program file directly instead.
 
 Security notes
 --------------
@@ -42,5 +51,4 @@ Security notes
 Requirements
 ------------
 - No installation or admin rights required.
-- Linux: run-linux.sh must be executable (chmod +x run-linux.sh).
-- Windows: SmartScreen may warn on first run; this is normal for unsigned portable apps.
+- Windows: SmartScreen may warn on first run; normal for unsigned portable apps.

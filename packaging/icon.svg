@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="USB OTP">
+  <rect width="48" height="48" rx="10" fill="#1e3a2f"/>
+  <rect x="14" y="22" width="20" height="16" rx="3" fill="#3d8b6e"/>
+  <path d="M18 22v-4a6 6 0 0 1 12 0v4" fill="none" stroke="#3d8b6e" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="24" cy="30" r="2.5" fill="#c8f0dc"/>
+  <rect x="23" y="30" width="2" height="5" rx="1" fill="#c8f0dc"/>
+</svg>

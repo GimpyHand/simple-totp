@@ -3,6 +3,9 @@ name = "otp"
 version = "0.1.0"
 edition = "2021"
 description = "Portable USB TOTP authenticator"
+readme = "README.md"
+license = "MIT"
+repository = "https://github.com/GimpyHand/simple-totp"
 
 [dependencies]
 argon2 = "0.5"
@@ -26,6 +29,12 @@ uuid = { version = "1.11", features = ["v4", "serde"] }
 zeroize = { version = "1.8", features = ["derive"] }
 
 [profile.release]
-lto = true
+lto = "thin"
 strip = true
+codegen-units = 4
+
+# Smallest binary for USB packaging (slower to build — use in scripts/build-usb.sh only).
+[profile.release-small]
+inherits = "release"
+lto = true
 codegen-units = 1

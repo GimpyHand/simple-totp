@@ -59,18 +59,50 @@ impl VaultEntry {
         }
     }
 
-    pub fn display_name(&self) -> String {
-        if self.issuer.is_empty() {
-            self.name.clone()
-        } else if self.name.is_empty() {
-            self.issuer.clone()
+    pub fn primary_label(&self) -> &str {
+        if !self.issuer.is_empty() {
+            &self.issuer
         } else {
-            format!("{} ({})", self.name, self.issuer)
+            &self.name
+        }
+    }
+
+    pub fn secondary_label(&self) -> Option<&str> {
+        if !self.issuer.is_empty() && !self.name.is_empty() {
+            Some(&self.name)
+        } else {
+            None
+        }
+    }
+
+    pub fn display_name(&self) -> String {
+        match self.secondary_label() {
+            Some(secondary) => format!("{} ({})", self.primary_label(), secondary),
+            None => self.primary_label().to_string(),
         }
     }
 
     pub fn match_key(&self) -> (String, String) {
         (self.issuer.to_lowercase(), self.name.to_lowercase())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_name_puts_issuer_first() {
+        let entry = VaultEntry::new("alex@example.com", "Cadorath", "SECRET");
+        assert_eq!(entry.primary_label(), "Cadorath");
+        assert_eq!(entry.secondary_label(), Some("alex@example.com"));
+        assert_eq!(entry.display_name(), "Cadorath (alex@example.com)");
+    }
+
+    #[test]
+    fn display_name_name_only_when_no_issuer() {
+        let entry = VaultEntry::new("GitHub", "", "SECRET");
+        assert_eq!(entry.display_name(), "GitHub");
     }
 }
 
@@ -114,7 +146,12 @@ impl Vault {
             self.entries.push(entry);
             added += 1;
         }
-        self.entries.sort_by(|a, b| a.display_name().cmp(&b.display_name()));
+        self.entries.sort_by(|a, b| {
+            a.primary_label()
+                .to_lowercase()
+                .cmp(&b.primary_label().to_lowercase())
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
         added
     }
 }

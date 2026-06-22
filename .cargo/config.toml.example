@@ -1,0 +1,13 @@
+# Local copy created by scripts/setup-toolchain.sh when no system gcc is available.
+# Do not commit config.toml — it is listed in .gitignore.
+#
+# Prefer installing a system compiler:
+#   Debian/Ubuntu: sudo apt install build-essential pkg-config libxcb-render0-dev libxkbcommon-dev
+# Or run: ./scripts/setup.sh
+
+[target.x86_64-unknown-linux-gnu]
+linker = ".cargo/zig-linker.sh"
+
+[env]
+CC = { value = ".cargo/cc-wrapper.sh", relative = true, force = true }
+CXX = { value = ".cargo/cxx-wrapper.sh", relative = true, force = true }
