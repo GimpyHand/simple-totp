@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32, FontFamily, FontId, Frame, Margin, ProgressBar, RichText, Rounding};
+use eframe::egui::{self, Color32, FontFamily, FontId, Frame, Margin, ProgressBar, RichText, Rounding, Sense, Stroke, Vec2};
 use zeroize::Zeroizing;
 
 use crate::error::AppResult;
@@ -12,6 +12,7 @@ use crate::vault::{self, Vault, VaultChange, VaultEntry};
 
 const CARD_INNER_MARGIN: f32 = 12.0;
 const FORM_MAX_WIDTH: f32 = 380.0;
+const CARD_ICON_SIZE: f32 = 26.0;
 
 pub struct OtpApp {
     paths: AppPaths,
@@ -24,7 +25,7 @@ pub struct OtpApp {
     status_clear_at: Option<Instant>,
     search: String,
     vault: Option<Vault>,
-    codes: Vec<(VaultEntry, TotpCode)>,
+    codes: Vec<(VaultEntry, Option<TotpCode>)>,
     last_refresh: Instant,
     clipboard_clear_at: Option<Instant>,
     import_export_password: String,
@@ -37,6 +38,7 @@ pub struct OtpApp {
     add_issuer: String,
     add_secret: String,
     pending_import_file: Option<PathBuf>,
+    pending_delete_entry: Option<VaultEntry>,
     bg_tx: Sender<BgResult>,
     bg_rx: Receiver<BgResult>,
 }
@@ -92,6 +94,7 @@ impl OtpApp {
             add_issuer: String::new(),
             add_secret: String::new(),
             pending_import_file: None,
+            pending_delete_entry: None,
             bg_tx: tx,
             bg_rx: rx,
         }
@@ -102,17 +105,16 @@ impl OtpApp {
             self.codes = vault
                 .entries
                 .iter()
-                .filter_map(|entry| {
-                    totp::generate_code(entry)
-                        .ok()
-                        .map(|code| (entry.clone(), code))
+                .map(|entry| {
+                    let code = totp::generate_code(entry).ok();
+                    (entry.clone(), code)
                 })
                 .collect();
             self.last_refresh = Instant::now();
         }
     }
 
-    fn filtered_codes(&self) -> Vec<(VaultEntry, TotpCode)> {
+    fn filtered_codes(&self) -> Vec<(VaultEntry, Option<TotpCode>)> {
         let q = self.search.to_lowercase();
         self.codes
             .iter()
@@ -174,15 +176,24 @@ impl OtpApp {
                 }
                 BgResult::VaultUpdated { change } => {
                     self.show_import_dialog = false;
+                    self.show_add_dialog = false;
                     self.import_export_password.clear();
                     self.pending_import_file = None;
+                    self.pending_delete_entry = None;
                     self.vault = Some(change.vault);
                     self.screen = Screen::Main;
                     self.refresh_codes();
-                    self.set_transient_status(format!(
-                        "Imported {} entries ({} skipped, {} total)",
-                        change.added, change.skipped, change.total
-                    ));
+                    let msg = if change.removed == 1 {
+                        "Entry removed.".to_string()
+                    } else if change.added == 1 && change.skipped == 0 {
+                        "Entry added.".to_string()
+                    } else {
+                        format!(
+                            "Imported {} entries ({} skipped, {} total)",
+                            change.added, change.skipped, change.total
+                        )
+                    };
+                    self.set_transient_status(msg);
                 }
                 BgResult::PasswordChanged { new_master } => {
                     self.show_change_password_dialog = false;
@@ -370,7 +381,17 @@ impl OtpApp {
                 ui.spacing_mut().item_spacing.y = 8.0;
 
                 for (entry, code) in entries {
-                    draw_entry_card(ui, &entry, &code, || self.copy_code(&code.code));
+                    match draw_entry_card(ui, &entry, code.as_ref()) {
+                        CardAction::Copy => {
+                            if let Some(code) = &code {
+                                self.copy_code(&code.code);
+                            }
+                        }
+                        CardAction::Delete => {
+                            self.pending_delete_entry = Some(entry);
+                        }
+                        CardAction::None => {}
+                    }
                 }
             });
     }
@@ -564,15 +585,51 @@ impl OtpApp {
                     });
                 });
         }
+
+        if let Some(entry) = self.pending_delete_entry.clone() {
+            let label = entry.primary_label();
+            let mut open = true;
+            egui::Window::new("Remove entry")
+                .collapsible(false)
+                .resizable(false)
+                .default_width(360.0)
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.label(format!("Remove \"{label}\"? This cannot be undone."));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Remove").clicked() {
+                            let id = entry.id;
+                            let master = self.master_password.clone();
+                            let vault_path = self.paths.vault_path.clone();
+                            self.spawn(move || {
+                                match vault::remove_entry_by_id(&vault_path, &master, id) {
+                                    Ok(change) => BgResult::VaultUpdated { change },
+                                    Err(e) => BgResult::Error(e.to_string()),
+                                }
+                            });
+                            self.pending_delete_entry = None;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            self.pending_delete_entry = None;
+                        }
+                    });
+                });
+            if !open {
+                self.pending_delete_entry = None;
+            }
+        }
     }
 }
 
-fn draw_entry_card(
-    ui: &mut egui::Ui,
-    entry: &VaultEntry,
-    code: &TotpCode,
-    mut on_copy: impl FnMut(),
-) {
+enum CardAction {
+    None,
+    Copy,
+    Delete,
+}
+
+fn draw_entry_card(ui: &mut egui::Ui, entry: &VaultEntry, code: Option<&TotpCode>) -> CardAction {
+    let mut action = CardAction::None;
     Frame::group(ui.style())
         .rounding(Rounding::same(8.0))
         .inner_margin(Margin::same(CARD_INNER_MARGIN))
@@ -593,32 +650,120 @@ fn draw_entry_card(
                 });
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Copy").clicked() {
-                        on_copy();
+                    if icon_button_trash(ui).clicked() {
+                        action = CardAction::Delete;
                     }
-                    ui.label(
-                        RichText::new(&code.code)
-                            .font(FontId::new(28.0, FontFamily::Monospace))
-                            .strong(),
-                    );
+                    if let Some(code) = code {
+                        if icon_button_copy(ui).clicked() {
+                            action = CardAction::Copy;
+                        }
+                        ui.label(
+                            RichText::new(&code.code)
+                                .font(FontId::new(28.0, FontFamily::Monospace))
+                                .strong(),
+                        );
+                    } else {
+                        ui.label(RichText::new("Invalid secret").color(Color32::from_rgb(255, 140, 140)));
+                    }
                 });
             });
 
-            ui.add_space(6.0);
+            if let Some(code) = code {
+                ui.add_space(6.0);
 
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!("{}s", code.remaining_seconds))
-                        .weak()
-                        .size(11.0),
-                );
-                let bar_width = ui.available_width();
-                let progress = code.remaining_seconds as f32 / code.period as f32;
-                ui.add(
-                    ProgressBar::new(progress).desired_width(bar_width),
-                );
-            });
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("{}s", code.remaining_seconds))
+                            .weak()
+                            .size(11.0),
+                    );
+                    let bar_width = ui.available_width();
+                    let progress = code.remaining_seconds as f32 / code.period as f32;
+                    ui.add(ProgressBar::new(progress).desired_width(bar_width));
+                });
+            }
         });
+    action
+}
+
+fn icon_button(ui: &mut egui::Ui, hover_label: &str, draw: impl FnOnce(&egui::Painter, egui::Rect, Color32)) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(CARD_ICON_SIZE), Sense::click());
+
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact(&response);
+        if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
+        }
+        draw(ui.painter(), rect, visuals.fg_stroke.color);
+    }
+
+    response.on_hover_text(hover_label)
+}
+
+fn icon_button_copy(ui: &mut egui::Ui) -> egui::Response {
+    icon_button(ui, "Copy", |painter, rect, color| {
+        let stroke = Stroke::new(1.5, color);
+        let pad = 5.0;
+        let w = rect.width() - pad * 2.0 - 3.0;
+        let h = rect.height() - pad * 2.0 - 3.0;
+        let back = egui::Rect::from_min_size(
+            rect.min + Vec2::new(pad + 3.0, pad),
+            Vec2::new(w, h),
+        );
+        let front = egui::Rect::from_min_size(
+            rect.min + Vec2::new(pad, pad + 3.0),
+            Vec2::new(w, h),
+        );
+        painter.rect_stroke(back, 2.0, stroke);
+        painter.rect_stroke(front, 2.0, stroke);
+    })
+}
+
+fn icon_button_trash(ui: &mut egui::Ui) -> egui::Response {
+    icon_button(ui, "Remove", |painter, rect, _color| {
+        let stroke = Stroke::new(1.5, Color32::from_rgb(255, 140, 140));
+        let cx = rect.center().x;
+        let top = rect.min.y + 5.0;
+        let body_top = top + 5.0;
+        let body_bottom = rect.max.y - 5.0;
+        let body_left = rect.min.x + 7.0;
+        let body_right = rect.max.x - 7.0;
+
+        painter.line_segment(
+            [egui::pos2(body_left, top + 2.0), egui::pos2(body_right, top + 2.0)],
+            stroke,
+        );
+        painter.line_segment(
+            [egui::pos2(cx - 3.0, top), egui::pos2(cx + 3.0, top)],
+            stroke,
+        );
+        painter.line_segment(
+            [egui::pos2(body_left, body_top), egui::pos2(body_left + 2.0, body_bottom)],
+            stroke,
+        );
+        painter.line_segment(
+            [egui::pos2(body_right, body_top), egui::pos2(body_right - 2.0, body_bottom)],
+            stroke,
+        );
+        painter.line_segment(
+            [egui::pos2(body_left + 2.0, body_bottom), egui::pos2(body_right - 2.0, body_bottom)],
+            stroke,
+        );
+        painter.line_segment(
+            [egui::pos2(body_left, body_top), egui::pos2(body_right, body_top)],
+            stroke,
+        );
+        let mid = (body_left + body_right) * 0.5;
+        for offset in [-3.0_f32, 0.0, 3.0] {
+            painter.line_segment(
+                [
+                    egui::pos2(mid + offset, body_top + 3.0),
+                    egui::pos2(mid + offset, body_bottom - 2.0),
+                ],
+                Stroke::new(1.0, stroke.color),
+            );
+        }
+    })
 }
 
 fn apply_theme(ctx: &egui::Context) {

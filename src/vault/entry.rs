@@ -132,6 +132,12 @@ impl Vault {
             })
     }
 
+    pub fn remove_by_id(&mut self, id: uuid::Uuid) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|e| e.id != id);
+        self.entries.len() < before
+    }
+
     pub fn merge_entries(&mut self, new_entries: Vec<VaultEntry>) -> usize {
         let mut added = 0;
         for entry in new_entries {

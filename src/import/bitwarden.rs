@@ -127,7 +127,11 @@ fn parse_totp_field(totp_raw: &str, item_name: &str) -> AppResult<VaultEntry> {
         return Ok(entry);
     }
 
-    Ok(VaultEntry::new(item_name, "", trimmed))
+    Ok(VaultEntry::new(
+        item_name,
+        "",
+        &crate::totp::normalize_base32_secret(trimmed),
+    ))
 }
 
 fn decrypt_bitwarden_items(export: &BitwardenExport, password: &str) -> AppResult<Vec<BitwardenItem>> {

@@ -53,6 +53,12 @@ chmod +x "$OUT/run-linux.sh" "$OUT/usb-otp"
 
 echo ""
 echo "USB package ready at: $OUT"
+echo ""
+echo "Run this build:"
+echo "  $OUT/usb-otp"
+echo ""
+echo "Note: target/debug/otp is NOT updated by this script."
+echo "For local development, use: ./scripts/build-dev.sh && ./target/debug/otp"
 if [[ "$WINDOWS_BUILT" -eq 0 ]]; then
     echo "Note: Windows binary not included. On a Windows machine, run:"
     echo "  cargo build --profile release-small"

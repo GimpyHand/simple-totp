@@ -78,6 +78,8 @@ cargo build --release
 ./target/release/otp
 ```
 
+`build-dev.sh` updates `target/debug/otp`. **`build-usb.sh` does not** — it only builds `usb-otp/usb-otp` (release-small, cross-target). After a USB build, run `./usb-otp/usb-otp`, not `target/debug/otp`.
+
 Run without arguments to open the GUI. Pass subcommands for CLI use (`init`, `list`, `code`, `copy`, `import`, `change-password`).
 
 ```bash
@@ -88,6 +90,7 @@ cargo test
 
 ```bash
 ./scripts/build-usb.sh
+./usb-otp/usb-otp
 ```
 
 Output folder: `usb-otp/`

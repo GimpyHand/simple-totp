@@ -12,8 +12,16 @@ pub struct TotpCode {
     pub period: u64,
 }
 
+pub fn normalize_base32_secret(secret: &str) -> String {
+    secret
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_uppercase()
+}
+
 pub fn generate_code(entry: &VaultEntry) -> AppResult<TotpCode> {
-    let secret = Secret::Encoded(entry.secret.clone())
+    let secret = Secret::Encoded(normalize_base32_secret(&entry.secret))
         .to_bytes()
         .map_err(|e| AppError::Crypto(e.to_string()))?;
 
@@ -50,7 +58,7 @@ pub fn generate_code(entry: &VaultEntry) -> AppResult<TotpCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vault::OtpAlgorithm;
+    use crate::vault::{OtpAlgorithm, VaultEntry};
 
     // RFC 6238 Table 1 (SHA1, 8 digits, 30s period, ASCII secret)
     #[test]
@@ -69,5 +77,12 @@ mod tests {
         assert_eq!(totp.generate(59), "94287082");
         assert_eq!(totp.generate(1111111109), "07081804");
         assert_eq!(totp.generate(1111111111), "14050471");
+    }
+
+    #[test]
+    fn accepts_base32_with_spaces() {
+        let entry = VaultEntry::new("test", "issuer", "JBSW Y3DP EHPK3PXP");
+        let code = generate_code(&entry).expect("code");
+        assert_eq!(code.code.len(), 6);
     }
 }

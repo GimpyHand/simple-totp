@@ -63,6 +63,12 @@ enum Commands {
         #[arg(long, help = "Confirm new master password")]
         confirm_new_password: Option<String>,
     },
+    /// Remove an OTP account from the vault
+    Remove {
+        name: String,
+        #[arg(short, long)]
+        password: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -107,6 +113,9 @@ pub fn run(args: Vec<String>) -> AppResult<()> {
             new_password,
             confirm_new_password,
         ),
+        Some(Commands::Remove { name, password }) => {
+            cmd_remove(cli.vault_path, password, &name)
+        }
     }
 }
 
@@ -209,6 +218,7 @@ fn cmd_import_bitwarden(
     let VaultChange {
         added,
         skipped,
+        removed: _,
         total,
         ..
     } = vault::import_bitwarden(
@@ -248,6 +258,24 @@ fn cmd_change_password(
         &confirm,
     )?;
     println!("Master password changed.");
+    Ok(())
+}
+
+fn cmd_remove(vault_path: Option<PathBuf>, password: Option<String>, name: &str) -> AppResult<()> {
+    let paths = AppPaths::with_vault_override(vault_path)?;
+    if !paths.vault_path.exists() {
+        return Err(AppError::VaultNotFound(paths.vault_path.display().to_string()));
+    }
+
+    let master = read_password("Master password", password)?;
+    let VaultChange { removed, total, .. } =
+        vault::remove_entry(&paths.vault_path, &master, name)?;
+
+    if removed == 0 {
+        return Err(AppError::EntryNotFound(name.to_string()));
+    }
+
+    println!("Removed {name}. {total} entries remaining.");
     Ok(())
 }
 
