@@ -1,5 +1,9 @@
 /target/
 /usb-otp/
+.toolchain/
+android/.gradle/
+android/app/build/
+android/local.properties
 zig-x86_64-linux-*/
 zig.tar.xz
 *.enc

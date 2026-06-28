@@ -7,6 +7,10 @@ Linux:   In your file manager, open this folder and double-click "usb-otp"
          (first time: right-click → Properties → Permissions → Allow executing,
           or click "Run" when prompted)
 Windows: double-click run-windows.bat
+Android: copy bin/usb-otp-android.apk to your phone and install (enable Install
+         unknown apps for your file manager). Open app → Choose USB folder →
+         select this usb-otp folder on the OTG USB drive → unlock with master
+         password. Codes live in memory only — unplug USB and they disappear.
 
 No installation required. Everything stays on this USB folder.
 

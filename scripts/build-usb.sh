@@ -51,6 +51,17 @@ cp "$ROOT/packaging/icon.svg" "$OUT/icon.svg"
 
 chmod +x "$OUT/run-linux.sh" "$OUT/usb-otp"
 
+if [[ -x "$ROOT/scripts/build-android.sh" ]] && [[ -x "${JAVA_HOME:-$ROOT/.toolchain/jdk-17}/bin/java" ]]; then
+    echo "Building Android APK..."
+    if "$ROOT/scripts/build-android.sh" "$OUT/bin"; then
+        echo "Android APK included."
+    else
+        echo "Warning: Android build failed. Run ./scripts/setup-android-toolchain.sh then ./scripts/build-android.sh"
+    fi
+else
+    echo "Note: Android APK not built. Run ./scripts/setup-android-toolchain.sh && ./scripts/build-android.sh"
+fi
+
 echo ""
 echo "USB package ready at: $OUT"
 echo ""
