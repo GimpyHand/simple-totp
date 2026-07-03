@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32, FontFamily, FontId, Frame, Margin, ProgressBar, RichText, Rounding, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, FontFamily, FontId, Frame, Margin, ProgressBar, RichText, Rounding, Vec2};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -14,8 +14,8 @@ use crate::vault::{self, LoginEntry, LoginInput, Vault, VaultChange, VaultEntry}
 
 const CARD_INNER_MARGIN: f32 = 12.0;
 const FORM_MAX_WIDTH: f32 = 380.0;
-const CARD_ICON_GAP: f32 = 16.0;
-const CARD_ICON_SIZE: f32 = 26.0;
+const CARD_ICON_GAP: f32 = 12.0;
+const CARD_ICON_SIZE: f32 = 20.0;
 
 // Lucide icons (ISC) — Brain default set per wiki/tools/lucide-icons.md
 const LUCIDE_EYE: egui::ImageSource<'static> =
@@ -30,6 +30,8 @@ const LUCIDE_PENCIL: egui::ImageSource<'static> =
     egui::include_image!("../../packaging/icons/lucide/pencil.png");
 const LUCIDE_TRASH: egui::ImageSource<'static> =
     egui::include_image!("../../packaging/icons/lucide/trash-2.png");
+const LUCIDE_COPY: egui::ImageSource<'static> =
+    egui::include_image!("../../packaging/icons/lucide/copy.png");
 const TRASH_TINT: Color32 = Color32::from_rgb(255, 140, 140);
 
 pub struct OtpApp {
@@ -999,7 +1001,7 @@ fn draw_login_card(
                         action = LoginCardAction::Edit;
                     }
                     if let Some(code) = code {
-                        if icon_button_copy(ui).clicked() {
+                        if lucide_button(ui, LUCIDE_COPY, "Copy code").clicked() {
                             action = LoginCardAction::CopyTotp;
                         }
                         ui.label(
@@ -1097,7 +1099,7 @@ fn draw_entry_card(ui: &mut egui::Ui, entry: &VaultEntry, code: Option<&TotpCode
                         action = CardAction::Edit;
                     }
                     if let Some(code) = code {
-                        if icon_button_copy(ui).clicked() {
+                        if lucide_button(ui, LUCIDE_COPY, "Copy code").clicked() {
                             action = CardAction::Copy;
                         }
                         ui.label(
@@ -1143,39 +1145,6 @@ fn lucide_button_tinted(
     let image = egui::Image::new(image).fit_to_exact_size(Vec2::splat(CARD_ICON_SIZE));
     ui.add(egui::ImageButton::new(image).tint(tint).frame(false))
         .on_hover_text(tooltip)
-}
-
-fn icon_button(ui: &mut egui::Ui, hover_label: &str, draw: impl FnOnce(&egui::Painter, egui::Rect, Color32)) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(CARD_ICON_SIZE), Sense::click());
-
-    if ui.is_rect_visible(rect) {
-        let visuals = ui.style().interact(&response);
-        if response.hovered() || response.has_focus() {
-            ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
-        }
-        draw(ui.painter(), rect, visuals.fg_stroke.color);
-    }
-
-    response.on_hover_text(hover_label)
-}
-
-fn icon_button_copy(ui: &mut egui::Ui) -> egui::Response {
-    icon_button(ui, "Copy", |painter, rect, color| {
-        let stroke = Stroke::new(1.5, color);
-        let pad = 5.0;
-        let w = rect.width() - pad * 2.0 - 3.0;
-        let h = rect.height() - pad * 2.0 - 3.0;
-        let back = egui::Rect::from_min_size(
-            rect.min + Vec2::new(pad + 3.0, pad),
-            Vec2::new(w, h),
-        );
-        let front = egui::Rect::from_min_size(
-            rect.min + Vec2::new(pad, pad + 3.0),
-            Vec2::new(w, h),
-        );
-        painter.rect_stroke(back, 2.0, stroke);
-        painter.rect_stroke(front, 2.0, stroke);
-    })
 }
 
 fn apply_theme(ctx: &egui::Context) {
