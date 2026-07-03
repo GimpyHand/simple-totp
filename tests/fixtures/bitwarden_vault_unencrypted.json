@@ -1,0 +1,32 @@
+{
+  "encrypted": false,
+  "items": [
+    {
+      "type": 1,
+      "name": "Example Site",
+      "notes": "Work account",
+      "login": {
+        "username": "user@example.com",
+        "password": "hunter2",
+        "uris": [{ "uri": "https://example.com/login" }],
+        "totp": "otpauth://totp/Example:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example&algorithm=SHA1&digits=6&period=30"
+      }
+    },
+    {
+      "type": 1,
+      "name": "Password Only",
+      "login": {
+        "username": "alice",
+        "password": "secret123",
+        "uris": [{ "uri": "https://password-only.example" }]
+      }
+    },
+    {
+      "type": 1,
+      "name": "GitHub OTP",
+      "login": {
+        "totp": "otpauth://totp/GitHub:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&algorithm=SHA1&digits=6&period=30"
+      }
+    }
+  ]
+}
