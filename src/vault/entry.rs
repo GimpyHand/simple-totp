@@ -161,9 +161,174 @@ impl LoginEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct SecureNoteEntry {
+    #[zeroize(skip)]
+    pub id: Uuid,
+    pub name: String,
+    pub notes: String,
+}
+
+impl SecureNoteEntry {
+    pub fn new(name: impl Into<String>, notes: impl Into<String>) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            notes: notes.into(),
+        }
+    }
+
+    pub fn match_key(&self) -> String {
+        self.name.to_lowercase()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct CardEntry {
+    #[zeroize(skip)]
+    pub id: Uuid,
+    pub name: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub cardholder_name: String,
+    #[serde(default)]
+    pub brand: String,
+    pub number: String,
+    #[serde(default)]
+    pub exp_month: String,
+    #[serde(default)]
+    pub exp_year: String,
+    pub code: String,
+}
+
+impl CardEntry {
+    pub fn match_key(&self) -> (String, String) {
+        (
+            self.name.to_lowercase(),
+            self.number.to_lowercase(),
+        )
+    }
+
+    pub fn masked_number(&self) -> String {
+        let digits: String = self.number.chars().filter(|c| c.is_ascii_digit()).collect();
+        if digits.len() <= 4 {
+            return "••••".to_string();
+        }
+        format!("•••• •••• •••• {}", &digits[digits.len() - 4..])
+    }
+
+    pub fn expiry_label(&self) -> String {
+        if self.exp_month.is_empty() && self.exp_year.is_empty() {
+            return String::new();
+        }
+        format!("{}/{}", self.exp_month, self.exp_year)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct IdentityEntry {
+    #[zeroize(skip)]
+    pub id: Uuid,
+    pub name: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub first_name: String,
+    #[serde(default)]
+    pub middle_name: String,
+    #[serde(default)]
+    pub last_name: String,
+    #[serde(default)]
+    pub address1: String,
+    #[serde(default)]
+    pub address2: String,
+    #[serde(default)]
+    pub address3: String,
+    #[serde(default)]
+    pub city: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub postal_code: String,
+    #[serde(default)]
+    pub country: String,
+    #[serde(default)]
+    pub company: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub phone: String,
+    #[serde(default)]
+    pub ssn: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub passport_number: String,
+    #[serde(default)]
+    pub license_number: String,
+}
+
+impl IdentityEntry {
+    pub fn match_key(&self) -> (String, String) {
+        let secondary = if !self.email.trim().is_empty() {
+            self.email.to_lowercase()
+        } else {
+            format!(
+                "{} {}",
+                self.first_name.to_lowercase(),
+                self.last_name.to_lowercase()
+            )
+            .trim()
+            .to_string()
+        };
+        (self.name.to_lowercase(), secondary)
+    }
+
+    pub fn full_name(&self) -> String {
+        [self.title.as_str(), self.first_name.as_str(), self.middle_name.as_str(), self.last_name.as_str()]
+            .iter()
+            .filter(|s| !s.is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    pub fn address_line(&self) -> String {
+        [self.address1.as_str(), self.address2.as_str(), self.address3.as_str()]
+            .iter()
+            .filter(|s| !s.is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    pub fn city_state_zip(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.city.is_empty() {
+            parts.push(self.city.as_str());
+        }
+        if !self.state.is_empty() {
+            parts.push(self.state.as_str());
+        }
+        if !self.postal_code.is_empty() {
+            parts.push(self.postal_code.as_str());
+        }
+        parts.join(", ")
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum VaultItem {
     Login(LoginEntry),
+    SecureNote(SecureNoteEntry),
+    Card(CardEntry),
+    Identity(IdentityEntry),
     Totp(VaultEntry),
 }
 
@@ -171,6 +336,9 @@ impl VaultItem {
     pub fn id(&self) -> Uuid {
         match self {
             VaultItem::Login(e) => e.id,
+            VaultItem::SecureNote(e) => e.id,
+            VaultItem::Card(e) => e.id,
+            VaultItem::Identity(e) => e.id,
             VaultItem::Totp(e) => e.id,
         }
     }
@@ -178,6 +346,9 @@ impl VaultItem {
     fn match_key(&self) -> ItemMatchKey {
         match self {
             VaultItem::Login(e) => ItemMatchKey::Login(e.match_key()),
+            VaultItem::SecureNote(e) => ItemMatchKey::SecureNote(e.match_key()),
+            VaultItem::Card(e) => ItemMatchKey::Card(e.match_key()),
+            VaultItem::Identity(e) => ItemMatchKey::Identity(e.match_key()),
             VaultItem::Totp(e) => ItemMatchKey::Totp(e.match_key()),
         }
     }
@@ -186,6 +357,9 @@ impl VaultItem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ItemMatchKey {
     Login((String, String)),
+    SecureNote(String),
+    Card((String, String)),
+    Identity((String, String)),
     Totp((String, String)),
 }
 
@@ -252,6 +426,27 @@ impl Vault {
             .count()
     }
 
+    pub fn secure_note_count(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|i| matches!(i, VaultItem::SecureNote(_)))
+            .count()
+    }
+
+    pub fn card_count(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|i| matches!(i, VaultItem::Card(_)))
+            .count()
+    }
+
+    pub fn identity_count(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|i| matches!(i, VaultItem::Identity(_)))
+            .count()
+    }
+
     pub fn totp_count(&self) -> usize {
         self.items
             .iter()
@@ -266,14 +461,35 @@ impl Vault {
     pub fn logins(&self) -> impl Iterator<Item = &LoginEntry> {
         self.items.iter().filter_map(|i| match i {
             VaultItem::Login(e) => Some(e),
-            VaultItem::Totp(_) => None,
+            _ => None,
+        })
+    }
+
+    pub fn secure_notes(&self) -> impl Iterator<Item = &SecureNoteEntry> {
+        self.items.iter().filter_map(|i| match i {
+            VaultItem::SecureNote(e) => Some(e),
+            _ => None,
+        })
+    }
+
+    pub fn cards(&self) -> impl Iterator<Item = &CardEntry> {
+        self.items.iter().filter_map(|i| match i {
+            VaultItem::Card(e) => Some(e),
+            _ => None,
+        })
+    }
+
+    pub fn identities(&self) -> impl Iterator<Item = &IdentityEntry> {
+        self.items.iter().filter_map(|i| match i {
+            VaultItem::Identity(e) => Some(e),
+            _ => None,
         })
     }
 
     pub fn totp_entries(&self) -> impl Iterator<Item = &VaultEntry> {
         self.items.iter().filter_map(|i| match i {
             VaultItem::Totp(e) => Some(e),
-            VaultItem::Login(_) => None,
+            _ => None,
         })
     }
 
@@ -295,6 +511,37 @@ impl Vault {
                 || e.url.to_lowercase() == q
                 || e.name.to_lowercase().contains(&q)
                 || e.username.to_lowercase().contains(&q)
+        })
+    }
+
+    pub fn find_secure_note_by_query(&self, query: &str) -> Option<&SecureNoteEntry> {
+        let q = query.to_lowercase();
+        self.secure_notes().find(|e| {
+            e.name.to_lowercase() == q
+                || e.name.to_lowercase().contains(&q)
+                || e.notes.to_lowercase().contains(&q)
+        })
+    }
+
+    pub fn find_card_by_query(&self, query: &str) -> Option<&CardEntry> {
+        let q = query.to_lowercase();
+        self.cards().find(|e| {
+            e.name.to_lowercase() == q
+                || e.brand.to_lowercase().contains(&q)
+                || e.cardholder_name.to_lowercase().contains(&q)
+                || e.number.to_lowercase().contains(&q)
+                || e.name.to_lowercase().contains(&q)
+        })
+    }
+
+    pub fn find_identity_by_query(&self, query: &str) -> Option<&IdentityEntry> {
+        let q = query.to_lowercase();
+        self.identities().find(|e| {
+            e.name.to_lowercase() == q
+                || e.full_name().to_lowercase().contains(&q)
+                || e.email.to_lowercase().contains(&q)
+                || e.username.to_lowercase().contains(&q)
+                || e.name.to_lowercase().contains(&q)
         })
     }
 
@@ -332,19 +579,40 @@ impl Vault {
     }
 
     fn sort_items(&mut self) {
-        self.items.sort_by(|a, b| match (a, b) {
-            (VaultItem::Login(la), VaultItem::Login(lb)) => la
-                .name
-                .to_lowercase()
-                .cmp(&lb.name.to_lowercase())
-                .then_with(|| la.username.to_lowercase().cmp(&lb.username.to_lowercase())),
-            (VaultItem::Totp(ta), VaultItem::Totp(tb)) => ta
-                .primary_label()
-                .to_lowercase()
-                .cmp(&tb.primary_label().to_lowercase())
-                .then_with(|| ta.name.to_lowercase().cmp(&tb.name.to_lowercase())),
-            (VaultItem::Login(_), VaultItem::Totp(_)) => std::cmp::Ordering::Less,
-            (VaultItem::Totp(_), VaultItem::Login(_)) => std::cmp::Ordering::Greater,
+        fn item_name(item: &VaultItem) -> String {
+            match item {
+                VaultItem::Login(e) => e.name.to_lowercase(),
+                VaultItem::SecureNote(e) => e.name.to_lowercase(),
+                VaultItem::Card(e) => e.name.to_lowercase(),
+                VaultItem::Identity(e) => e.name.to_lowercase(),
+                VaultItem::Totp(e) => e.primary_label().to_lowercase(),
+            }
+        }
+
+        self.items.sort_by(|a, b| {
+            let name_cmp = item_name(a).cmp(&item_name(b));
+            if name_cmp != std::cmp::Ordering::Equal {
+                return name_cmp;
+            }
+            match (a, b) {
+                (VaultItem::Login(la), VaultItem::Login(lb)) => la
+                    .username
+                    .to_lowercase()
+                    .cmp(&lb.username.to_lowercase()),
+                (VaultItem::Card(ca), VaultItem::Card(cb)) => ca
+                    .number
+                    .to_lowercase()
+                    .cmp(&cb.number.to_lowercase()),
+                (VaultItem::Identity(ia), VaultItem::Identity(ib)) => ia
+                    .email
+                    .to_lowercase()
+                    .cmp(&ib.email.to_lowercase()),
+                (VaultItem::Totp(ta), VaultItem::Totp(tb)) => ta
+                    .name
+                    .to_lowercase()
+                    .cmp(&tb.name.to_lowercase()),
+                _ => std::cmp::Ordering::Equal,
+            }
         });
     }
 }

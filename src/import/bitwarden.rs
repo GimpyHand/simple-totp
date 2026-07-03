@@ -2,7 +2,7 @@ use base64::Engine;
 use serde::Deserialize;
 
 use crate::error::{AppError, AppResult};
-use crate::vault::{LoginEntry, OtpAlgorithm, TotpFields, VaultEntry, VaultItem};
+use crate::vault::{CardEntry, IdentityEntry, LoginEntry, OtpAlgorithm, SecureNoteEntry, TotpFields, VaultEntry, VaultItem};
 
 #[derive(Debug, Deserialize)]
 struct BitwardenExport {
@@ -33,6 +33,66 @@ struct BitwardenItem {
     name: Option<String>,
     notes: Option<String>,
     login: Option<BitwardenLogin>,
+    #[serde(default)]
+    card: Option<BitwardenCard>,
+    #[serde(default)]
+    identity: Option<BitwardenIdentity>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BitwardenCard {
+    #[serde(default, rename = "cardholderName")]
+    cardholder_name: Option<String>,
+    #[serde(default)]
+    brand: Option<String>,
+    #[serde(default)]
+    number: Option<String>,
+    #[serde(default, rename = "expMonth")]
+    exp_month: Option<String>,
+    #[serde(default, rename = "expYear")]
+    exp_year: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BitwardenIdentity {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default, rename = "firstName")]
+    first_name: Option<String>,
+    #[serde(default, rename = "middleName")]
+    middle_name: Option<String>,
+    #[serde(default, rename = "lastName")]
+    last_name: Option<String>,
+    #[serde(default)]
+    address1: Option<String>,
+    #[serde(default)]
+    address2: Option<String>,
+    #[serde(default)]
+    address3: Option<String>,
+    #[serde(default)]
+    city: Option<String>,
+    #[serde(default)]
+    state: Option<String>,
+    #[serde(default, rename = "postalCode")]
+    postal_code: Option<String>,
+    #[serde(default)]
+    country: Option<String>,
+    #[serde(default)]
+    company: Option<String>,
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    phone: Option<String>,
+    #[serde(default)]
+    ssn: Option<String>,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default, rename = "passportNumber")]
+    passport_number: Option<String>,
+    #[serde(default, rename = "licenseNumber")]
+    license_number: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -89,6 +149,35 @@ fn parse_items(items: Vec<BitwardenItem>) -> AppResult<ImportResult> {
 
     for item in items {
         if let Some(item_type) = item.item_type {
+            if item_type == 2 {
+                let name = item
+                    .name
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "Untitled".to_string());
+                let notes = item.notes.unwrap_or_default();
+                if notes.trim().is_empty() {
+                    skipped += 1;
+                    continue;
+                }
+                vault_items.push(VaultItem::SecureNote(SecureNoteEntry::new(name, notes)));
+                continue;
+            }
+            if item_type == 3 {
+                if let Some(card) = parse_card_item(&item) {
+                    vault_items.push(VaultItem::Card(card));
+                } else {
+                    skipped += 1;
+                }
+                continue;
+            }
+            if item_type == 4 {
+                if let Some(identity) = parse_identity_item(&item) {
+                    vault_items.push(VaultItem::Identity(identity));
+                } else {
+                    skipped += 1;
+                }
+                continue;
+            }
             if item_type != 1 {
                 skipped += 1;
                 continue;
@@ -155,6 +244,95 @@ fn first_uri(uris: &[BitwardenUri]) -> String {
         .find_map(|u| u.uri.as_ref().filter(|s| !s.trim().is_empty()))
         .cloned()
         .unwrap_or_default()
+}
+
+fn opt_str(value: Option<String>) -> String {
+    value.unwrap_or_default()
+}
+
+fn parse_card_item(item: &BitwardenItem) -> Option<CardEntry> {
+    let card = item.card.as_ref()?;
+    let name = item
+        .name
+        .as_ref()
+        .filter(|s| !s.trim().is_empty())
+        .cloned()
+        .unwrap_or_else(|| "Untitled card".to_string());
+    let notes = item.notes.clone().unwrap_or_default();
+    let number = opt_str(card.number.clone());
+    let cardholder_name = opt_str(card.cardholder_name.clone());
+    let code = opt_str(card.code.clone());
+    let brand = opt_str(card.brand.clone());
+    let exp_month = opt_str(card.exp_month.clone());
+    let exp_year = opt_str(card.exp_year.clone());
+
+    if number.trim().is_empty()
+        && cardholder_name.trim().is_empty()
+        && code.trim().is_empty()
+        && notes.trim().is_empty()
+    {
+        return None;
+    }
+
+    Some(CardEntry {
+        id: uuid::Uuid::new_v4(),
+        name,
+        notes,
+        cardholder_name,
+        brand,
+        number,
+        exp_month,
+        exp_year,
+        code,
+    })
+}
+
+fn parse_identity_item(item: &BitwardenItem) -> Option<IdentityEntry> {
+    let identity = item.identity.as_ref()?;
+    let name = item
+        .name
+        .as_ref()
+        .filter(|s| !s.trim().is_empty())
+        .cloned()
+        .unwrap_or_else(|| "Untitled identity".to_string());
+    let notes = item.notes.clone().unwrap_or_default();
+    let entry = IdentityEntry {
+        id: uuid::Uuid::new_v4(),
+        name,
+        notes,
+        title: opt_str(identity.title.clone()),
+        first_name: opt_str(identity.first_name.clone()),
+        middle_name: opt_str(identity.middle_name.clone()),
+        last_name: opt_str(identity.last_name.clone()),
+        address1: opt_str(identity.address1.clone()),
+        address2: opt_str(identity.address2.clone()),
+        address3: opt_str(identity.address3.clone()),
+        city: opt_str(identity.city.clone()),
+        state: opt_str(identity.state.clone()),
+        postal_code: opt_str(identity.postal_code.clone()),
+        country: opt_str(identity.country.clone()),
+        company: opt_str(identity.company.clone()),
+        email: opt_str(identity.email.clone()),
+        phone: opt_str(identity.phone.clone()),
+        ssn: opt_str(identity.ssn.clone()),
+        username: opt_str(identity.username.clone()),
+        passport_number: opt_str(identity.passport_number.clone()),
+        license_number: opt_str(identity.license_number.clone()),
+    };
+
+    if entry.notes.trim().is_empty()
+        && entry.full_name().is_empty()
+        && entry.email.trim().is_empty()
+        && entry.phone.trim().is_empty()
+        && entry.username.trim().is_empty()
+        && entry.address1.trim().is_empty()
+        && entry.company.trim().is_empty()
+        && entry.ssn.trim().is_empty()
+    {
+        return None;
+    }
+
+    Some(entry)
 }
 
 pub fn parse_totp_for_import(totp_raw: &str, item_name: &str) -> AppResult<VaultEntry> {
@@ -416,6 +594,34 @@ mod tests {
     }
 
     #[test]
+    fn parse_secure_note_export() {
+        let json = r#"{
+            "encrypted": false,
+            "items": [
+                {
+                    "type": 2,
+                    "name": "Apple",
+                    "notes": "KLTX-XNDK-HWRE-ZA3R"
+                },
+                {
+                    "type": 1,
+                    "name": "Login",
+                    "login": { "username": "a", "password": "b" }
+                }
+            ]
+        }"#;
+
+        let result = import_from_json(json, None).expect("import");
+        assert_eq!(result.items.len(), 2);
+        assert_eq!(result.skipped, 0);
+        let VaultItem::SecureNote(note) = &result.items[0] else {
+            panic!("expected secure note first after sort");
+        };
+        assert_eq!(note.name, "Apple");
+        assert_eq!(note.notes, "KLTX-XNDK-HWRE-ZA3R");
+    }
+
+    #[test]
     fn skips_non_login_types() {
         let json = r#"{
             "encrypted": false,
@@ -432,5 +638,56 @@ mod tests {
         let result = import_from_json(json, None).expect("import");
         assert_eq!(result.items.len(), 1);
         assert_eq!(result.skipped, 1);
+    }
+
+    #[test]
+    fn skips_empty_card_and_identity() {
+        let json = r#"{
+            "encrypted": false,
+            "items": [
+                { "type": 3, "name": "Card", "card": {} },
+                { "type": 4, "name": "Identity", "identity": {} }
+            ]
+        }"#;
+
+        let result = import_from_json(json, None).expect("import");
+        assert_eq!(result.items.len(), 0);
+        assert_eq!(result.skipped, 2);
+    }
+
+    #[test]
+    fn parse_card_and_identity_export() {
+        let json = r#"{
+            "encrypted": false,
+            "items": [
+                {
+                    "type": 3,
+                    "name": "Visa",
+                    "card": {
+                        "cardholderName": "Jane Doe",
+                        "brand": "Visa",
+                        "number": "4111111111111111",
+                        "expMonth": "12",
+                        "expYear": "2028",
+                        "code": "123"
+                    }
+                },
+                {
+                    "type": 4,
+                    "name": "Home",
+                    "identity": {
+                        "firstName": "Jane",
+                        "lastName": "Doe",
+                        "email": "jane@example.com"
+                    }
+                }
+            ]
+        }"#;
+
+        let result = import_from_json(json, None).expect("import");
+        assert_eq!(result.items.len(), 2);
+        assert_eq!(result.skipped, 0);
+        assert!(result.items.iter().any(|i| matches!(i, VaultItem::Card(_))));
+        assert!(result.items.iter().any(|i| matches!(i, VaultItem::Identity(_))));
     }
 }

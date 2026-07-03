@@ -5,5 +5,4 @@ zig.tar.xz
 *.enc
 .DS_Store
 
-# Local toolchain override (created by scripts/setup-toolchain.sh when using Zig).
-.cargo/config.toml
+/scripts/deploy.config

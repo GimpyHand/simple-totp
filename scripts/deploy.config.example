@@ -1,0 +1,8 @@
+# Copy to deploy.config and edit, or run ./scripts/update-usb.sh to be prompted.
+#
+# USB_APP — folder users run the app from (contains usb-otp and vault/vault.enc).
+# BUILD_DIR — where cargo builds. Required on ext4 if the repo is on exFAT/USB.
+#             Cargo fails on exFAT with "Text file busy (os error 26)".
+
+USB_APP=
+BUILD_DIR=

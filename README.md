@@ -7,7 +7,7 @@ Portable, offline password manager and TOTP authenticator that runs from a USB d
 ## Features
 
 - Encrypted vault (Argon2id + ChaCha20-Poly1305) stored at `vault/vault.enc`
-- **Passwords** tab: usernames, passwords, URLs, notes, optional embedded TOTP
+- **Passwords** tab: logins, secure notes, cards, identities — search, copy, reveal, edit
 - **Authenticator** tab: standalone 6-digit OTP codes (same as before)
 - GUI for search, copy, reveal, and countdown timers
 - CLI for scripting and headless use
@@ -82,7 +82,7 @@ cargo build --release
 
 `build-dev.sh` updates `target/debug/otp`. **`build-usb.sh` does not** — it only builds `usb-otp/usb-otp` (release-small, cross-target). After a USB build, run `./usb-otp/usb-otp`, not `target/debug/otp`.
 
-Run without arguments to open the GUI. Pass subcommands for CLI use (`init`, `list`, `list-logins`, `add-login`, `code`, `copy`, `get-password`, `import`, `change-password`, etc.).
+Run without arguments to open the GUI. Pass subcommands for CLI use (`init`, `list`, `list-logins`, `list-notes`, `add-login`, `code`, `copy`, `copy-note`, `get-password`, `import`, `change-password`, etc.).
 
 ```bash
 cargo test
@@ -103,9 +103,10 @@ usb-otp/
 ├── run-linux.sh      # optional terminal launcher
 ├── run-windows.bat   # Windows launcher
 ├── bin/              # Windows binary (if cross-compiled)
-├── vault/            # encrypted data (created on first use)
 └── README.txt        # end-user instructions
 ```
+
+The live vault lives only on your USB app folder (`vault/vault.enc`), never in the repo package.
 
 The USB build uses the `release-small` profile (full LTO, ~2–3 minutes). The link step is quiet — that is normal.
 
@@ -123,17 +124,35 @@ cargo build --profile release-small
 copy target\release-small\otp.exe usb-otp\bin\otp-windows.exe
 ```
 
-## 4. Copy to a USB drive
+## 4. Update the USB app
+
+One command — build release and deploy the binary. **Never touches `vault/vault.enc`.**
+
+First run prompts for paths and saves `scripts/deploy.config` (gitignored). Copy
+`scripts/deploy.config.example` to `scripts/deploy.config` to skip prompts.
 
 ```bash
-USB_DEST=/media/$USER/MYUSB/otp ./scripts/deploy-usb.sh
-# or
-./scripts/deploy-usb.sh /media/$USER/MYUSB/otp
+./scripts/update-usb.sh
 ```
 
-`deploy-usb.sh` builds (unless `SKIP_BUILD=1`), copies the package, and preserves an existing `vault/vault.enc`.
+Override for one run:
 
-**Linux launch:** open the folder in your file manager and double-click `usb-otp`. On first run, click **Run** or enable **Allow executing**.
+```bash
+USB_APP=/path/to/your/usb-app BUILD_DIR=/path/to/build ./scripts/update-usb.sh
+```
+
+- **USB_APP** — portable app folder (`usb-otp` binary + `vault/vault.enc`)
+- **BUILD_DIR** — where cargo runs (defaults to repo; use a separate ext4 path if the repo is on exFAT)
+
+Low-level deploy only (after a build):
+
+```bash
+USB_DEST=/path/to/your/usb-app ./scripts/deploy-usb.sh
+```
+
+`deploy-usb.sh` updates only the binary and launcher files. It verifies the vault file is unchanged after deploy.
+
+**Linux launch:** double-click `usb-otp` in your file manager.
 
 **Windows launch:** double-click `run-windows.bat`.
 
@@ -147,6 +166,8 @@ See [packaging/README.txt](packaging/README.txt) for end-user documentation ship
 ./target/release/otp init --password '...' --confirm-password '...'
 ./target/release/otp import bitwarden export.json --password '...'
 ./target/release/otp list-logins --password '...'
+./target/release/otp list-notes --password '...'
+./target/release/otp copy-note "Apple recovery" --password '...'
 ./target/release/otp add-login "Example" -u user@example.com --password '...' --master-password '...'
 ./target/release/otp get-password "Example" --password '...'
 ./target/release/otp copy-password "Example" --password '...'
@@ -157,7 +178,7 @@ See [packaging/README.txt](packaging/README.txt) for end-user documentation ship
   --password 'old' --new-password 'new' --confirm-new-password 'new'
 ```
 
-Import accepts a **full Bitwarden vault** export (logins with username/password/URL/TOTP) or an **Authenticator** export (TOTP-only items). Encrypted exports use the Bitwarden export password (PBKDF2 or Argon2id).
+Import accepts a **full Bitwarden vault** export (logins, secure notes, cards, identities with username/password/URL/TOTP) or an **Authenticator** export (TOTP-only items). Encrypted exports use the Bitwarden export password (PBKDF2 or Argon2id).
 
 ## Project layout
 

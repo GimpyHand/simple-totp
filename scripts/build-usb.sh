@@ -35,7 +35,8 @@ else
 fi
 
 rm -rf "$OUT"
-mkdir -p "$OUT/bin" "$OUT/vault"
+mkdir -p "$OUT/bin"
+# Do not ship a vault/ template — the live vault lives only on the USB app folder.
 
 cp "target/$LINUX_TARGET/release-small/otp" "$OUT/usb-otp"
 if [[ "$WINDOWS_BUILT" -eq 1 ]]; then
@@ -57,11 +58,11 @@ echo ""
 echo "Run this build:"
 echo "  $OUT/usb-otp"
 echo ""
-echo "Note: target/debug/otp is NOT updated by this script."
-echo "For local development, use: ./scripts/build-dev.sh && ./target/debug/otp"
+echo "For local development: ./scripts/build-dev.sh && ./target/debug/otp"
+echo "To update the USB app (never touches vault): ./scripts/update-usb.sh"
 if [[ "$WINDOWS_BUILT" -eq 0 ]]; then
     echo "Note: Windows binary not included. On a Windows machine, run:"
     echo "  cargo build --profile release-small"
     echo "  copy target\\release-small\\otp.exe usb-otp\\bin\\otp-windows.exe"
 fi
-echo "Copy the usb-otp/ folder to your USB drive."
+echo "To deploy to USB: ./scripts/update-usb.sh"

@@ -46,6 +46,11 @@ enum Commands {
         #[arg(short, long)]
         password: Option<String>,
     },
+    /// List secure notes (no note body printed)
+    ListNotes {
+        #[arg(short, long)]
+        password: Option<String>,
+    },
     /// Print current TOTP code for a standalone authenticator account
     Code {
         name: String,
@@ -93,6 +98,12 @@ enum Commands {
         #[arg(short, long)]
         password: Option<String>,
     },
+    /// Copy secure note body to clipboard
+    CopyNote {
+        name: String,
+        #[arg(short, long)]
+        password: Option<String>,
+    },
     /// Import entries from a Bitwarden JSON export
     Import {
         #[command(subcommand)]
@@ -115,6 +126,12 @@ enum Commands {
     },
     /// Remove a password login
     RemoveLogin {
+        name: String,
+        #[arg(short, long)]
+        password: Option<String>,
+    },
+    /// Remove a secure note
+    RemoveNote {
         name: String,
         #[arg(short, long)]
         password: Option<String>,
@@ -145,6 +162,7 @@ pub fn run(args: Vec<String>) -> AppResult<()> {
         Some(Commands::Unlock { password }) => cmd_unlock(cli.vault_path, password),
         Some(Commands::List { password }) => cmd_list(cli.vault_path, password),
         Some(Commands::ListLogins { password }) => cmd_list_logins(cli.vault_path, password),
+        Some(Commands::ListNotes { password }) => cmd_list_notes(cli.vault_path, password),
         Some(Commands::Code { name, password }) => cmd_code(cli.vault_path, password, &name),
         Some(Commands::Copy { name, password }) => cmd_copy(cli.vault_path, password, &name),
         Some(Commands::AddLogin {
@@ -174,6 +192,9 @@ pub fn run(args: Vec<String>) -> AppResult<()> {
         Some(Commands::CopyUsername { name, password }) => {
             cmd_copy_username(cli.vault_path, password, &name)
         }
+        Some(Commands::CopyNote { name, password }) => {
+            cmd_copy_note(cli.vault_path, password, &name)
+        }
         Some(Commands::Import { source }) => match source {
             ImportCommands::Bitwarden {
                 file,
@@ -196,6 +217,9 @@ pub fn run(args: Vec<String>) -> AppResult<()> {
         }
         Some(Commands::RemoveLogin { name, password }) => {
             cmd_remove_login(cli.vault_path, password, &name)
+        }
+        Some(Commands::RemoveNote { name, password }) => {
+            cmd_remove_note(cli.vault_path, password, &name)
         }
     }
 }
@@ -274,6 +298,35 @@ fn cmd_list_logins(vault_path: Option<PathBuf>, password: Option<String>) -> App
             totp_marker
         );
     }
+    Ok(())
+}
+
+fn cmd_list_notes(vault_path: Option<PathBuf>, password: Option<String>) -> AppResult<()> {
+    let paths = AppPaths::with_vault_override(vault_path)?;
+    let password = read_password("Master password", password)?;
+    let vault = vault::load_vault(&paths.vault_path, &password)?;
+
+    if vault.secure_note_count() == 0 {
+        println!("No secure notes.");
+        return Ok(());
+    }
+
+    for note in vault.secure_notes() {
+        println!("{:<40} ({} chars)", note.name, note.notes.len());
+    }
+    Ok(())
+}
+
+fn cmd_copy_note(vault_path: Option<PathBuf>, password: Option<String>, name: &str) -> AppResult<()> {
+    let paths = AppPaths::with_vault_override(vault_path)?;
+    let password = read_password("Master password", password)?;
+    let vault = vault::load_vault(&paths.vault_path, &password)?;
+    let note = vault
+        .find_secure_note_by_query(name)
+        .ok_or_else(|| AppError::EntryNotFound(name.to_string()))?;
+
+    copy_to_clipboard(&note.notes)?;
+    println!("Copied note for {}", note.name);
     Ok(())
 }
 
@@ -471,6 +524,24 @@ fn cmd_remove_login(vault_path: Option<PathBuf>, password: Option<String>, name:
     let master = read_password("Master password", password)?;
     let VaultChange { removed, total, .. } =
         vault::remove_login(&paths.vault_path, &master, name)?;
+
+    if removed == 0 {
+        return Err(AppError::EntryNotFound(name.to_string()));
+    }
+
+    println!("Removed {name}. {total} entries remaining.");
+    Ok(())
+}
+
+fn cmd_remove_note(vault_path: Option<PathBuf>, password: Option<String>, name: &str) -> AppResult<()> {
+    let paths = AppPaths::with_vault_override(vault_path)?;
+    if !paths.vault_path.exists() {
+        return Err(AppError::VaultNotFound(paths.vault_path.display().to_string()));
+    }
+
+    let master = read_password("Master password", password)?;
+    let VaultChange { removed, total, .. } =
+        vault::remove_secure_note(&paths.vault_path, &master, name)?;
 
     if removed == 0 {
         return Err(AppError::EntryNotFound(name.to_string()));

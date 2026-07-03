@@ -50,7 +50,8 @@ run them reliably. Double-click the "usb-otp" program file directly instead.
 
 Security notes
 --------------
-- Your vault is encrypted at vault/vault.enc.
+- Your vault is encrypted at vault/vault.enc (created by the app on first use).
+- Update scripts never modify vault/vault.enc.
 - Passwords and OTP secrets share one master password.
 - Use a strong master password (8+ characters minimum).
 - Do not store your master password on the USB drive.
