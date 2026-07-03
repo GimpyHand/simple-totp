@@ -1,15 +1,17 @@
 # simple-totp
 
-Portable, offline TOTP authenticator that runs from a USB drive. Encrypted vault, CLI + GUI, Bitwarden import.
+Portable, offline password manager and TOTP authenticator that runs from a USB drive. One encrypted vault, CLI + GUI, Bitwarden import.
 
 **Repository:** https://github.com/GimpyHand/simple-totp
 
 ## Features
 
 - Encrypted vault (Argon2id + ChaCha20-Poly1305) stored at `vault/vault.enc`
-- GUI for search, copy, and countdown timers
+- **Passwords** tab: usernames, passwords, URLs, notes, optional embedded TOTP
+- **Authenticator** tab: standalone 6-digit OTP codes (same as before)
+- GUI for search, copy, reveal, and countdown timers
 - CLI for scripting and headless use
-- Import from Bitwarden Authenticator JSON exports
+- Import from full **Bitwarden vault** or **Authenticator** JSON exports (PBKDF2 and Argon2 encrypted exports)
 - No installation required on the USB stick — copy the folder and run
 
 ## Requirements
@@ -80,7 +82,7 @@ cargo build --release
 
 `build-dev.sh` updates `target/debug/otp`. **`build-usb.sh` does not** — it only builds `usb-otp/usb-otp` (release-small, cross-target). After a USB build, run `./usb-otp/usb-otp`, not `target/debug/otp`.
 
-Run without arguments to open the GUI. Pass subcommands for CLI use (`init`, `list`, `code`, `copy`, `import`, `change-password`).
+Run without arguments to open the GUI. Pass subcommands for CLI use (`init`, `list`, `list-logins`, `add-login`, `code`, `copy`, `get-password`, `import`, `change-password`, etc.).
 
 ```bash
 cargo test
@@ -144,6 +146,10 @@ See [packaging/README.txt](packaging/README.txt) for end-user documentation ship
 ```bash
 ./target/release/otp init --password '...' --confirm-password '...'
 ./target/release/otp import bitwarden export.json --password '...'
+./target/release/otp list-logins --password '...'
+./target/release/otp add-login "Example" -u user@example.com --password '...' --master-password '...'
+./target/release/otp get-password "Example" --password '...'
+./target/release/otp copy-password "Example" --password '...'
 ./target/release/otp list --password '...'
 ./target/release/otp code "Amazon" --password '...'
 ./target/release/otp copy "Amazon" --password '...'
@@ -151,7 +157,7 @@ See [packaging/README.txt](packaging/README.txt) for end-user documentation ship
   --password 'old' --new-password 'new' --confirm-new-password 'new'
 ```
 
-Import expects a **Bitwarden Authenticator** export (JSON with `otpauth://` URIs), not a password-vault-only export.
+Import accepts a **full Bitwarden vault** export (logins with username/password/URL/TOTP) or an **Authenticator** export (TOTP-only items). Encrypted exports use the Bitwarden export password (PBKDF2 or Argon2id).
 
 ## Project layout
 

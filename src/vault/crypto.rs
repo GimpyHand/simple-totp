@@ -35,7 +35,9 @@ pub fn save_vault(path: &Path, password: &str, vault: &Vault) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let plaintext = serde_json::to_vec(vault)?;
+    let mut vault = vault.clone();
+    vault.normalize();
+    let plaintext = serde_json::to_vec(&vault)?;
     let encrypted = encrypt_vault(&plaintext, password)?;
     fs::write(path, encrypted)?;
     Ok(())
@@ -129,7 +131,7 @@ fn decrypt_vault(data: &[u8], password: &str) -> AppResult<Vault> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vault::{Vault, VaultEntry};
+    use crate::vault::{Vault, VaultEntry, VaultItem};
 
     #[test]
     fn change_master_password_reencrypts_vault() {
@@ -139,15 +141,15 @@ mod tests {
         ));
         let entry = VaultEntry::new("test", "issuer", "JBSWY3DPEHPK3PXP");
         let mut vault = Vault::new();
-        vault.entries.push(entry);
+        vault.merge_items(vec![VaultItem::Totp(entry)]);
 
         create_vault_file(&path, "old-password-12", &vault).expect("create");
         change_master_password(&path, "old-password-12", "new-password-34").expect("change");
 
         assert!(load_vault(&path, "old-password-12").is_err());
         let unlocked = load_vault(&path, "new-password-34").expect("unlock");
-        assert_eq!(unlocked.entries.len(), 1);
-        assert_eq!(unlocked.entries[0].name, "test");
+        assert_eq!(unlocked.totp_count(), 1);
+        assert_eq!(unlocked.totp_entries().next().expect("entry").name, "test");
 
         let _ = std::fs::remove_file(path);
     }
