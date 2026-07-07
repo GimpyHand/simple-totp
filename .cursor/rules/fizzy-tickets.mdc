@@ -5,6 +5,8 @@ alwaysApply: true
 
 # Fizzy support tickets
 
+**New projects:** see `.cursor/rules/fizzy-project-onboarding.mdc` — confirm board + target date with user first.
+
 When user pastes **support ticket** details or asks to **track in Fizzy**:
 
 1. Read `fizzy` skill + [[fizzy-support-tickets]]
