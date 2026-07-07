@@ -1,0 +1,48 @@
+---
+description: Support tickets → Fizzy cards on correct board; progress via comments and steps; assign Alex Jessup
+alwaysApply: true
+---
+
+# Fizzy support tickets
+
+When user pastes **support ticket** details or asks to **track in Fizzy**:
+
+1. Read `fizzy` skill + [[fizzy-support-tickets]]
+2. Run routing: `bun 00-Meta/scripts/fizzy-ticket.ts route --project <repo> --text "<ticket summary>"`
+3. Create card: `bun 00-Meta/scripts/fizzy-ticket.ts create --title "..." --body "..." --project <repo> [--reporter "..."] [--source email|phone|...] [--step "..."]...`
+4. **Always assigns Alex Jessup** (configured in `00-Meta/fizzy-boards.json`)
+5. Return `card` number + `fizzyUrl` to user; store in project note frontmatter: `fizzy_card: N`
+
+## While working the ticket
+
+After meaningful progress — **always** update Fizzy:
+
+```bash
+bun 00-Meta/scripts/fizzy-ticket.ts progress --card N --comment "what changed" [--complete-step "step substring"]
+```
+
+| Event | Action |
+|-------|--------|
+| Started investigation | `progress --comment "Investigating …"` |
+| Reproduced / root cause | `progress --comment "…" --complete-step "Triage"` |
+| Fix shipped | `progress --comment "Fix: …" --complete-step "Implement"` |
+| Verified | `progress --comment "Verified on …" --complete-step "Verify"` + `fizzy card close N` when done |
+| New subtask discovered | `step-add --card N --content "…"` |
+
+Use **comments** for narrative; **steps** for checklist. Complete steps when done.
+
+## Board routing
+
+Config: `00-Meta/fizzy-boards.json` · credentials: `00-Meta/fizzy.env` (see `environment-registry.md`)
+
+Default steps if none given: Triage & reproduce → Investigate → Implement fix → Verify & close
+
+## Do not
+
+- Create cards without assigning Alex
+- Skip Fizzy updates when user is working a tracked ticket (`fizzy_card` in note or card # in thread)
+- Put secrets in card body — reference file paths only
+
+## Related
+
+- [[fizzy]] · [[fizzy-cli]] · `00-Meta/scripts/fizzy-ticket.ts`
