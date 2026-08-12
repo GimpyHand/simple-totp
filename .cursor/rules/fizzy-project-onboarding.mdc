@@ -1,15 +1,26 @@
 ---
 description: New project → confirm Fizzy board with user, ask target date, track for reminders
-alwaysApply: true
+alwaysApply: false
 ---
 
 # Fizzy project onboarding
 
 When a **new project** is added (`01-Projects/` note, new repo, or user says "new project"):
 
-## Stop — ask user first (mandatory)
+## 0. PRD first (mandatory)
 
-Do **not** create project note, Fizzy card, or `projectBoardMap` entry until user answers both:
+Before board/date questions or any scaffold:
+
+1. Copy `03-Resources/templates/prd.md` → `01-Projects/<slug>-prd.md`
+2. Draft problem / goal / non-goals / must-haves / constraints
+3. Get user confirmation (or "ship with this draft")
+4. Mirror to `/home/alex/code/<slug>/docs/PRD.md` when repo exists
+
+Rule: `.cursor/rules/prd.mdc` · wiki: [[project-prd]]
+
+## Stop — ask user next (mandatory)
+
+Do **not** create project note, Fizzy card, or `projectBoardMap` entry until PRD is confirmed **and** user answers both:
 
 1. **Fizzy board** — use `AskQuestion` with options from:
    ```bash
@@ -69,4 +80,4 @@ User changes date → update `fizzy_target_date` on project note + Fizzy:
 
 ## Related
 
-- [[fizzy-project-onboarding]] · [[fizzy-support-tickets]] · `.cursor/rules/fizzy-tickets.mdc`
+- [[fizzy]] · [[fizzy-support-tickets]] · `00-Meta/scripts/fizzy-ticket.ts` · [[project-prd]]

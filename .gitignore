@@ -6,3 +6,10 @@ zig.tar.xz
 .DS_Store
 
 /scripts/deploy.config
+/dist/
+scripts/deploy.config
+dist/
+
+# Build output
+
+# Local deploy settings

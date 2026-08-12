@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use crate::error::{AppError, AppResult};
 
 /// Portable paths relative to the executable.
-/// Layout: `{package_root}/usb-otp` with vault at `{package_root}/vault/vault.enc`.
-/// The binary may live at package root (`usb-otp`) or in `bin/`.
+/// Layout: run `usb-otp` from any folder; vault at `{folder}/vault/vault.enc`.
+/// Icons and UI assets are embedded in the binary.
 pub struct AppPaths {
     pub vault_path: PathBuf,
 }

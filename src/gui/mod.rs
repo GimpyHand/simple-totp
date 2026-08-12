@@ -638,18 +638,30 @@ impl OtpApp {
             return;
         };
 
+        const TOAST_WIDTH: f32 = 380.0;
+
         egui::Area::new(egui::Id::new("status_toast"))
             .anchor(egui::Align2::RIGHT_TOP, Vec2::new(-12.0, 12.0))
             .order(egui::Order::Foreground)
             .interactable(false)
             .show(ctx, |ui| {
-                Frame::none()
-                    .fill(Color32::from_rgb(24, 56, 36))
-                    .rounding(Rounding::same(6.0))
-                    .inner_margin(Margin::symmetric(10.0, 6.0))
-                    .show(ui, |ui| {
-                        ui.label(RichText::new(status).color(Color32::from_rgb(160, 230, 180)));
-                    });
+                ui.allocate_ui_with_layout(
+                    Vec2::new(TOAST_WIDTH, 0.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        Frame::none()
+                            .fill(Color32::from_rgb(24, 56, 36))
+                            .rounding(Rounding::same(6.0))
+                            .inner_margin(Margin::symmetric(12.0, 8.0))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(
+                                    RichText::new(status.as_str())
+                                        .color(Color32::from_rgb(160, 230, 180)),
+                                );
+                            });
+                    },
+                );
             });
     }
 }

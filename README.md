@@ -12,14 +12,14 @@ Portable, offline password manager and TOTP authenticator that runs from a USB d
 - GUI for search, copy, reveal, and countdown timers
 - CLI for scripting and headless use
 - Import from full **Bitwarden vault** or **Authenticator** JSON exports (PBKDF2 and Argon2 encrypted exports)
-- No installation required on the USB stick — copy the folder and run
+- No installation — copy `usb-otp` (or `usb-otp.exe`) and run
 
 ## Requirements
 
 | Platform | Build from source | Run from USB |
 |----------|-------------------|--------------|
 | Linux | Rust, C compiler, X11/Wayland dev libs | Any x86_64 Linux with OpenGL |
-| Windows | Rust, MSVC build tools (to compile) | Windows 10+ (double-click `run-windows.bat`) |
+| Windows | Rust, MSVC build tools (to compile) | Windows 10+ (double-click `usb-otp.exe`) |
 
 ## 1. Clone and set up
 
@@ -80,7 +80,7 @@ cargo build --release
 ./target/release/otp
 ```
 
-`build-dev.sh` updates `target/debug/otp`. **`build-usb.sh` does not** — it only builds `usb-otp/usb-otp` (release-small, cross-target). After a USB build, run `./usb-otp/usb-otp`, not `target/debug/otp`.
+`build-dev.sh` updates `target/debug/otp`. **`build.sh`** produces the portable release binary at `dist/usb-otp`.
 
 Run without arguments to open the GUI. Pass subcommands for CLI use (`init`, `list`, `list-logins`, `list-notes`, `add-login`, `code`, `copy`, `copy-note`, `get-password`, `import`, `change-password`, etc.).
 
@@ -88,14 +88,15 @@ Run without arguments to open the GUI. Pass subcommands for CLI use (`init`, `li
 cargo test
 ```
 
-## 3. Build the USB package
+## 3. Build the portable app
+
+One file — everything (UI, icons, logic) is inside the binary:
 
 ```bash
-./scripts/build-usb.sh
-./usb-otp/usb-otp
+./scripts/build.sh
 ```
 
-Output folder: `usb-otp/`
+Output:
 
 ```
 usb-otp/
@@ -114,14 +115,14 @@ The USB build uses the `release-small` profile (full LTO, ~2–3 minutes). The l
 
 ```bash
 sudo apt install mingw-w64
-./scripts/build-usb.sh
+./scripts/build.sh
 ```
 
 Or build natively on Windows:
 
 ```bat
-cargo build --profile release-small
-copy target\release-small\otp.exe usb-otp\bin\otp-windows.exe
+cargo build --profile release-small --target x86_64-pc-windows-msvc
+copy target\x86_64-pc-windows-msvc\release-small\otp.exe dist\usb-otp.exe
 ```
 
 ## 4. Update the USB app
@@ -154,11 +155,25 @@ USB_DEST=/path/to/your/usb-app ./scripts/deploy-usb.sh
 
 **Linux launch:** double-click `usb-otp` in your file manager.
 
-**Windows launch:** double-click `run-windows.bat`.
+Or build + install in one step:
 
-> **Note:** `.desktop` files on exFAT USB drives do not work reliably on GNOME/Ubuntu. Double-click the `usb-otp` binary directly instead.
+```bash
+./scripts/update-usb.sh
+# first run saves USB_APP in scripts/deploy.config
+```
 
-See [packaging/README.txt](packaging/README.txt) for end-user documentation shipped on the USB.
+Local test folder:
+
+```bash
+./scripts/update-local.sh
+# installs to ~/code/otp-app/usb-otp
+```
+
+**Linux:** double-click `usb-otp` in your file manager.
+
+**Windows:** double-click `usb-otp.exe`.
+
+See [packaging/README.txt](packaging/README.txt) for end-user notes (optional; the app needs only the binary).
 
 ## CLI examples
 
@@ -192,9 +207,9 @@ src/
 scripts/
   setup.sh      first-time setup after clone
   build-dev.sh  fast debug builds
-  build-usb.sh  production USB package
-  deploy-usb.sh copy package to a USB path
-packaging/      files copied into usb-otp/
+  build.sh      portable release binary → dist/
+  install.sh    copy binary to a folder (vault-safe)
+packaging/      optional launcher/docs (not required to run)
 ```
 
 ## License

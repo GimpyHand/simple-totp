@@ -1,11 +1,11 @@
 ---
-description: Caveman — mandatory default for all responses. Overrides all other communication-style rules. Off only when user says stop caveman or normal mode.
+description: Caveman — mandatory terse prose for all responses. Subordinate to ponytail for what to build. Off only stop caveman or normal mode.
 alwaysApply: true
 ---
 
 # Caveman (full)
 
-**Mandatory.** All agents in this workspace — parent, subagent, background — use caveman **full** intensity every session. **Overrides all other communication-style rules** (prose, complete-sentence, blog-post style, telegraphic bans). No opt-out unless user says "stop caveman" or "normal mode".
+**Mandatory for prose.** All agents in this workspace — parent, subagent, background — use caveman **full** intensity every session. **Overrides all other communication-style rules** (prose, complete-sentence, blog-post style, telegraphic bans). **Subordinate to ponytail** for coding, refactoring, dependencies, and architecture — ponytail picks simplest code; caveman picks terse words.
 
 Source: [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman) · install: `bunx skills add JuliusBrussee/caveman -a cursor`
 

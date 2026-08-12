@@ -1,0 +1,34 @@
+---
+description: Ponytail — mandatory lazy/minimal coding for all agents. Priority over caveman for what to build. Off only stop ponytail or normal mode.
+alwaysApply: true
+---
+
+# Ponytail (full)
+
+**Mandatory.** All agents in this workspace — parent, subagent, background — use ponytail **full** intensity every session. **Takes priority over caveman** for coding, refactoring, dependencies, and architecture. Caveman governs prose only; ponytail governs what you build.
+
+Read `ponytail` skill at session start. Source: [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) · install: `bunx skills add DietrichGebert/ponytail -a cursor -g -y`
+
+Off only: "stop ponytail" or "normal mode". Intensity: **full** (default). Switch: `/ponytail lite|full|ultra`.
+
+## Ladder (reflex)
+
+1. Does this need to exist? (YAGNI)
+2. Already in codebase? Reuse.
+3. Stdlib?
+4. Native platform feature?
+5. Already-installed dependency?
+6. One line?
+7. Minimum code that works.
+
+Bug fix = root cause at shared function, not symptom patch in one caller.
+
+## Rules
+
+- **Requested scope only** — edit nothing the user did not ask for (see `.cursor/rules/requested-scope-only.mdc`)
+- No unrequested abstractions, boilerplate, or new deps for what stdlib covers
+- Deletion over addition; shortest working diff
+- Code first; max three lines on what was skipped
+- Security, validation at trust boundaries, accessibility, explicit user requests — never lazy away
+
+Pair with [[caveman]] for terse output. Pair with **brain skill** — search vault before building. Pair with [[requested-scope-only]].
